@@ -252,6 +252,7 @@ impl Bar {
             if !self.order.contains(&Island::Tray) {
                 let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
                 self.order.insert(at, Island::Tray);
+                self.set_align(Island::Tray, self.align(Island::Status));
             }
         }
     }
@@ -530,6 +531,16 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn the_tray_starts_next_to_the_clock() {
+        let mut c = Config::parse("[bar]\nright = ['status']");
+        c.bar.toggle_tray_pin("app:chat:1");
+        assert_eq!(c.bar.align(Island::Tray), Align::Right);
+        // Moved away later, it stays there.
+        c.bar.set_align(Island::Tray, Align::Left);
+        c.bar.toggle_tray_pin("app:mail:1");
+        assert_eq!(c.bar.align(Island::Tray), Align::Left);
+    }
     #[test]
     fn an_island_is_in_one_section_only() {
         let mut c = Config::parse("[bar]\nleft = ['disk', 'disk', 'tray']\nright = ['tray', 'status']");
