@@ -1,5 +1,6 @@
 //! Where the islands go: side by side, a row in the middle of the screen and one at each end.
 
+use crate::config::Align;
 use crate::{rect, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +49,19 @@ pub fn rows<K: Copy>(left: &[Item<K>], middle: &[Item<K>], right: &[Item<K>], wi
     put(middle, if left.is_empty() { x } else { x.max(from) });
     put(right, to);
     out
+}
+
+/// Which row something dropped at `x` joins. The ends begin with whoever is dragged into the corner, and reach
+/// as far as what is in them.
+pub fn align_at(x: f32, width: f32, left_end: Option<f32>, right_start: Option<f32>) -> Align {
+    const CORNER: f32 = 64.0;
+    if x < left_end.unwrap_or(CORNER) {
+        Align::Left
+    } else if x > right_start.unwrap_or(width - CORNER) {
+        Align::Right
+    } else {
+        Align::Middle
+    }
 }
 
 /// One island of a row takes a different width and those it would touch make room for it. `hold` says which
@@ -198,6 +212,14 @@ mod tests {
         assert_eq!(grow(&p, 's', 400.0, 1.0, 1920.0, 8.0, 8.0)[..2], p[..2]);
         let g = grow(&p, 'd', 1000.0, 0.0, 1920.0, 8.0, 8.0);
         assert_eq!((g[0].x, g[1].x, g[2]), (8.0, 1016.0, p[2]));
+    }
+    #[test]
+    fn dropping_in_a_corner_selects_that_side() {
+        assert_eq!(align_at(30.0, 1920.0, None, None), Align::Left);
+        assert_eq!(align_at(100.0, 1920.0, None, None), Align::Middle);
+        assert_eq!(align_at(100.0, 1920.0, Some(240.0), None), Align::Left);
+        assert_eq!(align_at(1700.0, 1920.0, None, Some(1650.0)), Align::Right);
+        assert_eq!(align_at(1900.0, 1920.0, None, None), Align::Right);
     }
     #[test]
     fn overflow_keeps_room_for_more() {
