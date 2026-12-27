@@ -126,6 +126,11 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    StartCols,
+    StartW,
+    StartH,
+    StartIcon,
+    StartGap,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +160,8 @@ pub enum Act {
     Open(What),
     Toggle(What),
     Close,
+    /// The panel is taken by its heading and moved.
+    DragPanel,
     App(String),
     Windows(String),
     Launch(String),
@@ -165,6 +172,8 @@ pub enum Act {
     StartPin(String, bool),
     Uninstall(String),
     HideApp(String),
+    /// Keep an app out of the Start grid; search still finds it.
+    HideStart(String),
     ChooseIcon(String),
     ResetIcon(String),
     CloseApp(String),
@@ -354,6 +363,8 @@ pub struct State {
     /// Local time in seconds.
     pub now: i64,
     pub user: String,
+    /// The account's own picture, when Windows has one.
+    pub face: Option<String>,
 
     pub apps: Vec<os::apps::App>,
     pub wins: Vec<os::wins::Win>,
@@ -447,6 +458,7 @@ impl State {
             accent,
             now,
             user: String::new(),
+            face: None,
             apps: vec![],
             wins: vec![],
             owner: Default::default(),

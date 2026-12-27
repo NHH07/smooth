@@ -41,6 +41,10 @@ pub enum Grab {
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
+    /// A pinned tile of Start being put in a new place.
+    StartTile(String),
+    /// A panel held by empty glass: the slot it hangs in, and how far the pointer sits from its corner.
+    Panel(Slot, f32, f32),
 }
 
 /// Pointer travel that turns a click into a drag.
@@ -138,6 +142,11 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+                    (Slot::Pop, Some(key)) | (Slot::Bar(Island::Pill), Some(key)) if far > APP_DRAG && matches!(self.panel(), Some(What::Start)) => {
+                        self.hide_tip();
+                        self.grab = Grab::StartTile(key.clone());
+                        self.reorder_start(n, &key, x, y);
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
@@ -172,6 +181,24 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
+            Grab::StartTile(id) => {
+                let id = id.clone();
+                self.reorder_start(n, &id, x, y);
+            }
+            Grab::Panel(slot, dx, dy) => {
+                let (slot, dx, dy) = (*slot, *dx, *dy);
+                let Some(pr) = self.screens[n].surface(slot).map(|s| s.rect) else { return };
+                let k = self.screens[n].scale;
+                let (cw, ch) = (self.screens[n].m.w as f32 / k, self.screens[n].m.h as f32 / k);
+                let nx = (x - dx).clamp(4.0, (cw - pr.w - 4.0).max(4.0));
+                let ny = (y - dy).clamp(4.0, (ch - pr.h - 4.0).max(4.0));
+                match slot {
+                    Slot::Sheet => self.screens[n].sheet_at = Some((nx, ny)),
+                    // The Start panel hangs in the pop slot, or grows out of the pill.
+                    _ => self.screens[n].pop_at = Some((nx, ny)),
+                }
+                self.dirty |= topic::VIEW;
+            }
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -358,6 +385,12 @@ impl App {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+            } else if button == Button::Left && matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Settings(_) | What::Start)) {
+                // Empty glass of these panels: the hand takes the whole one along.
+                let Some(pr) = self.screens[n].surface(slot).map(|s| s.rect) else { return };
+                self.set_field(self.home_field());
+                win::capture(Some(h));
+                self.grab = Grab::Panel(slot, x - pr.x, y - pr.y);
             } else {
                 self.set_field(self.home_field());
             }
@@ -387,6 +420,10 @@ impl App {
                 self.set_field(Some(*f));
                 self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
                 Grab::Text(*f, slot)
+            }
+            (Act::DragPanel, Button::Left) => {
+                let Some(pr) = self.screens[n].surface(slot).map(|s| s.rect) else { return };
+                Grab::Panel(slot, x - pr.x, y - pr.y)
             }
             _ => {
                 if button == Button::Left && matches!(slot, Slot::Bar(_)) {
@@ -480,6 +517,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Panel(..) => self.dirty |= topic::VIEW,
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -511,7 +549,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::StartTile(..) | Grab::Panel(..) => {}
         }
     }
 
@@ -551,13 +589,43 @@ impl App {
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
+            Slide::StartCols => self.set(|c| c.search.start_cols = (4.0 + 8.0 * v).round() as u32),
+            Slide::StartW => {
+                let max = self.start_room().0.max(640.0);
+                self.set(|c| c.search.start_w = ((640.0 + (max - 640.0) * v) / 10.0).round() * 10.0);
+            }
+            Slide::StartH => {
+                let max = self.start_room().1.max(640.0);
+                self.set(|c| c.search.start_h = ((640.0 + (max - 640.0) * v) / 10.0).round() * 10.0);
+            }
+            Slide::StartIcon => self.set(|c| c.search.start_icon = (30.0 + 40.0 * v).round()),
+            Slide::StartGap => self.set(|c| c.search.start_gap = (4.0 * v).round() * 10.0),
         }
+    }
+    /// The screen the Start panel would fill at most: its size in interface units.
+    fn start_room(&self) -> (f32, f32) {
+        self.screens.iter().find(|s| s.m.id == self.st.monitor).or_else(|| self.screens.first()).map_or((1920.0, 1080.0), |s| (s.m.w as f32 / s.scale, s.m.h as f32 / s.scale))
     }
     fn slide_end(&mut self, s: &Slide) {
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
         }
+    }
+    /// A tile follows the hand: the pinned row of Start is put in order again under the pointer.
+    fn reorder_start(&mut self, n: usize, id: &str, x: f32, y: f32) {
+        let on = |slot: Slot| self.screens[n].surface(slot).filter(|s| s.what == What::Start).map(|s| s.rect);
+        let Some(rect) = on(Slot::Pop).or_else(|| on(Slot::Bar(Island::Pill))) else { return };
+        let Some(to) = crate::views::start::pin_at(&self.st, rect, x, y) else { return };
+        let mut pins = crate::views::start::pinned(&self.st);
+        let Some(from) = pins.iter().position(|p| p == id) else { return };
+        let to = to.min(pins.len() - 1);
+        if from == to {
+            return;
+        }
+        pins.remove(from);
+        pins.insert(to, id.to_string());
+        self.set(move |c| c.bar.start_pins = Some(pins));
     }
 
     fn drag_app(&mut self, n: usize, x: f32) {

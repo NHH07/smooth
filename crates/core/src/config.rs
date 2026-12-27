@@ -254,6 +254,17 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Apps kept out of the Start grid; search still finds them.
+    pub hidden_apps: Vec<String>,
+    /// How many tiles go in one row of Start.
+    pub start_cols: u32,
+    /// The Start panel's own box, in interface units; the screen is the limit.
+    pub start_w: f32,
+    pub start_h: f32,
+    /// The picture inside one tile.
+    pub start_icon: f32,
+    /// Air between the tiles, in both directions.
+    pub start_gap: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -371,7 +382,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, hidden_apps: vec![], start_cols: 6, start_w: 640.0, start_h: 640.0, start_icon: 40.0, start_gap: 0.0 }
     }
 }
 impl Default for Alerts {
@@ -456,6 +467,11 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.search.start_cols = self.search.start_cols.clamp(4, 12);
+        self.search.start_w = if self.search.start_w.is_finite() { self.search.start_w.clamp(640.0, 4096.0) } else { 640.0 };
+        self.search.start_h = if self.search.start_h.is_finite() { self.search.start_h.clamp(640.0, 4096.0) } else { 640.0 };
+        self.search.start_icon = if self.search.start_icon.is_finite() { self.search.start_icon.clamp(30.0, 70.0) } else { 40.0 };
+        self.search.start_gap = if self.search.start_gap.is_finite() { self.search.start_gap.clamp(0.0, 40.0) } else { 0.0 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();

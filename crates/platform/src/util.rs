@@ -326,6 +326,25 @@ pub fn user_name() -> String {
     }
     std::env::var("USERNAME").unwrap_or_default()
 }
+/// The picture the account wears, if Windows keeps one: the profile's tile folder (the file of a
+/// Microsoft account lives in a subfolder named after the SID) or the shared one. The biggest
+/// file is the biggest picture; tiles are stored in several sizes.
+pub fn account_picture() -> Option<String> {
+    fn pics(dir: &std::path::Path) -> Vec<(u64, PathBuf)> {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().fold(Vec::new(), |mut out, e| {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(pics(&p));
+            } else if matches!(p.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase().as_str(), "png" | "jpg" | "jpeg") {
+                out.push((e.metadata().map_or(0, |m| m.len()), p));
+            }
+            out
+        })
+    }
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from)?;
+    let all = pics(&home.join(r"AppData\Roaming\Microsoft\Windows\AccountPictures")).into_iter().chain(pics(&PathBuf::from(r"C:\Users\Public\AccountPictures"))).max_by_key(|(len, _)| *len);
+    all.map(|(_, p)| p.to_string_lossy().into_owned())
+}
 
 pub mod session {
     //! Lock, sleep, sign out, restart, shut down.

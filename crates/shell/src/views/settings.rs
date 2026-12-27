@@ -37,11 +37,13 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let mut a = ui.p.area();
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
-    let mut top = nav.cut_top(46.0);
+    let grip = nav.cut_top(46.0);
+    let mut top = grip;
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
+    ui.spot(grip, tr("Move"), 12.0, Act::DragPanel);
     nav.cut_top(6.0);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
@@ -64,6 +66,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.spot(head, tr("Move"), 12.0, Act::DragPanel);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
@@ -308,6 +311,25 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            let (room_w, room_h) = (l.ui.ctx.w, l.ui.ctx.h);
+            knob(l, "Columns per row", cfg.search.start_cols as f32, 4.0, 12.0, "", Slide::StartCols);
+            knob(l, "Panel width", cfg.search.start_w, 640.0, room_w.max(640.0), "px", Slide::StartW);
+            knob(l, "Panel height", cfg.search.start_h, 640.0, room_h.max(640.0), "px", Slide::StartH);
+            knob(l, "Icon size", cfg.search.start_icon, 30.0, 70.0, "px", Slide::StartIcon);
+            knob(l, "Icon spacing", cfg.search.start_gap, 0.0, 40.0, "px", Slide::StartGap);
+            l.button(
+                tr("Restore defaults"),
+                "",
+                tr("Reset"),
+                Act::Set(Rc::new(|c| (c.search.start_cols, c.search.start_w, c.search.start_h, c.search.start_icon, c.search.start_gap) = (6, 640.0, 640.0, 40.0, 0.0))),
+            );
+            if !cfg.search.hidden_apps.is_empty() {
+                l.section(tr("Hidden apps"));
+                for id in &cfg.search.hidden_apps {
+                    let k = id.clone();
+                    l.button(&st.app_name(id), tr("Hidden from Start"), tr("Show again"), Act::Set(Rc::new(move |c| c.search.hidden_apps.retain(|x| *x != k))));
+                }
+            }
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
@@ -488,6 +510,16 @@ fn rows(l: &mut List, p: Page) {
 
 /// Limits from anywhere, in the format of `usage::own`.
 const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
+
+/// One knob on a line of its own, and the number it stands for.
+fn knob(l: &mut List, name: &'static str, f: f32, lo: f32, hi: f32, unit: &'static str, s: Slide) {
+    let Some(q) = l.row(tr(name), "", 250.0) else { return };
+    let color = l.ui.c.text;
+    let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+    l.ui.slider(slider, ((f - lo) / (hi - lo)).clamp(0.0, 1.0), None, tr(name), s);
+    let label = if unit.is_empty() { format!("{f:.0}") } else { format!("{f:.0} {unit}") };
+    l.ui.right(&label, rect(q.right() - 76.0, q.y, 76.0, q.h), 12.5, 400, color);
+}
 
 fn accent(l: &mut List) {
     let st = l.ui.st;

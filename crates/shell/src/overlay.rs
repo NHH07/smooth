@@ -154,6 +154,9 @@ pub struct Overlay {
     carriers: Vec<(Island, Carrier)>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
+    /// Where the user dragged a panel on this screen: its corner, per slot.
+    pub sheet_at: Option<(f32, f32)>,
+    pub pop_at: Option<(f32, f32)>,
     menu: Option<Surface>,
     tip: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
@@ -222,6 +225,8 @@ impl Overlay {
             carriers: vec![],
             pop: None,
             sheet: None,
+            sheet_at: None,
+            pop_at: None,
             menu: None,
             tip: None,
             cargo: None,
@@ -338,6 +343,14 @@ impl Overlay {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
             }
         }
+        // A dragged panel keeps the place the hand left it, where it really grows out of the pill:
+        // with floating panels the island stays on the bar and the pop slot takes the place instead.
+        if let Some((x, y)) = self.pop_at.filter(|_| grown.is_some_and(|(owner, _)| owner == Island::Pill) && matches!(panel.as_ref().map(|p| &p.what), Some(What::Start))) {
+            if let Some((_, r)) = places.iter_mut().find(|p| p.0 == Island::Pill) {
+                r.x = x.clamp(4.0, (self.ctx.w - r.w - 4.0).max(4.0));
+                r.y = y.clamp(4.0, (self.ctx.h - r.h - 4.0).max(4.0));
+            }
+        }
         if let Some((i, x)) = shown.held {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 p.1.x = x - p.1.w / 2.0;
@@ -407,9 +420,19 @@ impl Overlay {
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
+        let (saved_sheet, saved_pop) = (self.sheet_at, self.pop_at);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                // Once dragged, these stay where the hand left them on this screen.
+                What::Settings(_) if saved_sheet.is_some() => {
+                    let (x, y) = saved_sheet.unwrap();
+                    rect(x.clamp(4.0, (cx.ctx.w - s.0 - 4.0).max(4.0)), y.clamp(4.0, (cx.ctx.h - s.1 - 4.0).max(4.0)), s.0, s.1)
+                }
+                What::Start if saved_pop.is_some() => {
+                    let (x, y) = saved_pop.unwrap();
+                    rect(x.clamp(4.0, (cx.ctx.w - s.0 - 4.0).max(4.0)), y.clamp(4.0, (cx.ctx.h - s.1 - 4.0).max(4.0)), s.0, s.1)
+                }
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
