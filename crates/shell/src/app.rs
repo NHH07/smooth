@@ -1355,7 +1355,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.hide == Hide::Never && c.bar.compact_maximized, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1458,6 +1458,8 @@ impl App {
         // Start takes focus from the game. Keep checking the window it will return to.
         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
+        let compact_enabled = self.st.cfg.bar.compact_maximized && self.st.cfg.bar.hide == Hide::Never;
+        let mut compact = Vec::new();
         self.reached.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
@@ -1466,9 +1468,17 @@ impl App {
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
-            if [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
+            let fullscreen = [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id));
+            if fullscreen {
                 covered.push(s.m.id);
             }
+            if compact_enabled && (fullscreen || self.st.wins.iter().any(|w| !w.minimized && w.monitor == s.m.id && wins::maximized_on(w.hwnd, s.m.id))) {
+                compact.push(s.m.id);
+            }
+        }
+        if self.st.compact != compact {
+            self.st.compact = compact;
+            self.dirty |= topic::VIEW;
         }
         let front_is_game = !covered.is_empty() && {
             let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
@@ -2145,7 +2155,7 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
-        if g(&was) != g(&now) {
+        if g(&was) != g(&now) || was.bar.compact_maximized != now.bar.compact_maximized {
             self.take_over();
             self.look_around();
         }

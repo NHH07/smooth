@@ -195,6 +195,8 @@ pub struct Bar {
     pub reserve_space: bool,
     /// Size of the bar relative to the interface, in whole percent.
     pub scale_percent: u16,
+    /// Reduce the bar on screens with a maximised window when it would stay visible.
+    pub compact_maximized: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -358,6 +360,7 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             scale_percent: 100,
+            compact_maximized: false,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,

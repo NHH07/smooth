@@ -396,6 +396,13 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
     r.left <= q.left && r.top <= q.top && r.right >= q.right && r.bottom >= q.bottom
 }
 
+/// Excludes iconic windows that will return to a maximised state.
+pub fn maximized_on(h: isize, monitor: isize) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        IsZoomed(w).as_bool() && !IsIconic(w).as_bool() && IsWindowVisible(w).as_bool() && !cloaked(w) && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize == monitor
+    }
+}
 /// The monitor a window covers completely, taskbar area included.
 pub fn fullscreen(h: isize) -> Option<isize> {
     unsafe {

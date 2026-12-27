@@ -13,14 +13,24 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
-pub fn bar_scale(st: &State, _monitor: isize) -> f32 {
+const COMPACT: f32 = 0.8;
+const TIGHT_MARGIN: f32 = 4.;
+fn base_scale(st: &State) -> f32 {
     st.cfg.bar.scale_percent as f32 / 100.
 }
-pub fn bar_margin(st: &State, monitor: isize) -> f32 {
-    MARGIN * bar_scale(st, monitor)
+pub fn bar_scale(st: &State, monitor: isize) -> f32 {
+    base_scale(st) * if st.compact.contains(&monitor) { COMPACT } else { 1. }
 }
+pub fn bar_margin(st: &State, monitor: isize) -> f32 {
+    base_scale(st) * if st.compact.contains(&monitor) { TIGHT_MARGIN } else { MARGIN }
+}
+fn strip(st: &State, compact: bool) -> f32 {
+    base_scale(st) * if compact { bar::PILL_H * COMPACT + TIGHT_MARGIN * 2. - 2. } else { STRIP }
+}
+/// Reserve the final height before Windows maximises a window. Maximising and
+/// restoring change the visuals without asking Windows to resize a second time.
 pub fn reservation(st: &State) -> f32 {
-    STRIP * bar_scale(st, st.main)
+    strip(st, st.cfg.bar.compact_maximized)
 }
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
@@ -122,7 +132,7 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
-    let strip = reservation(st);
+    let strip = strip(st, st.compact.contains(&ctx.monitor));
     if if bottom { y > ctx.h - strip } else { y < strip } {
         return above(st, ctx, rect(x, if bottom { ctx.h - strip } else { strip }, 0.0, 0.0), s, 4.0);
     }
@@ -205,6 +215,51 @@ mod tests {
                 assert!((size(Island::Status).h - 440.).abs() < 0.01);
                 assert!((size(Island::Apps).h - bar::H * factor).abs() < 0.01);
             }
+        }
+    }
+    #[test]
+    fn maximising_affects_one_bar_but_never_the_panels_or_work_area() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920., 1080.);
+        assert_eq!(reservation(&st), STRIP);
+        st.cfg.bar.compact_maximized = true;
+        let reserved = reservation(&st);
+        assert!(reserved < STRIP);
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            st.compact.clear();
+            let original = islands(&st, &sh, &mut ctx, None);
+            st.compact.push(ctx.monitor);
+            assert_eq!(reservation(&st), reserved);
+            assert_eq!(bar_scale(&st, ctx.monitor + 1), 1.);
+            let row = islands(&st, &sh, &mut ctx, None);
+            let app = |items: &[(Island, Rect)]| items.iter().find(|i| i.0 == Island::Apps).unwrap().1;
+            assert!((app(&row).w - app(&original).w * COMPACT).abs() < 0.01);
+            assert!((app(&row).h - bar::H * COMPACT).abs() < 0.01);
+            let open = islands(&st, &sh, &mut ctx, Some((Island::Status, (384., 400.))));
+            let panel = open.iter().find(|p| p.0 == Island::Status).unwrap().1;
+            assert!((panel.w - 384.).abs() < 0.01 && (panel.h - 400.).abs() < 0.01);
+        }
+    }
+    #[test]
+    fn compact_size_is_relative_to_the_chosen_percentage() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(2560., 1440.);
+        st.cfg.bar.compact_maximized = true;
+        let height = reservation(&st);
+        for percent in 70..=150 {
+            st.cfg.bar.scale_percent = percent;
+            let k = percent as f32 / 100.;
+            st.compact.clear();
+            let reserved = reservation(&st);
+            assert!((reserved - height * k).abs() < 0.01);
+            st.compact.push(ctx.monitor);
+            assert_eq!(reservation(&st), reserved);
+            assert_eq!(bar_scale(&st, ctx.monitor + 1), k);
+            assert_eq!(bar_margin(&st, ctx.monitor), TIGHT_MARGIN * k);
+            let row = islands(&st, &sh, &mut ctx, None);
+            let apps = row.iter().find(|i| i.0 == Island::Apps).unwrap().1;
+            assert!((apps.h - bar::H * k * COMPACT).abs() < 0.01);
         }
     }
     #[test]

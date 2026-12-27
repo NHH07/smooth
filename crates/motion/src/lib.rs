@@ -64,11 +64,19 @@ impl Spring {
     }
 }
 
+pub const EXPO: f32 = 10.0 * std::f32::consts::LN_2;
+
+/// Normalize the exponential to land exactly at 1 without a final jump.
+pub fn ease_out_expo(t: f32) -> f32 {
+    (-EXPO * t.clamp(0.0, 1.0)).exp_m1() / (-EXPO).exp_m1()
+}
+
 /// A value on a spring. Mirrors what the compositor runs, so a new target can start
 /// from the exact position and velocity on screen.
 #[derive(Clone, Copy, Debug)]
 pub struct Animated {
     pub spring: Spring,
+    expo: Duration,
     from: f32,
     velocity: f32,
     target: f32,
@@ -78,7 +86,7 @@ pub struct Animated {
 
 impl Animated {
     pub fn new(value: f32) -> Self {
-        Self { spring: Spring::new(15.0, 1.0), from: value, velocity: 0.0, target: value, start: Instant::now(), instant: true }
+        Self { expo: Duration::ZERO, spring: Spring::new(15.0, 1.0), from: value, velocity: 0.0, target: value, start: Instant::now(), instant: true }
     }
     pub fn target(&self) -> f32 {
         self.target
@@ -88,6 +96,16 @@ impl Animated {
             return (self.target, 0.0);
         }
         let t = now.saturating_duration_since(self.start).as_secs_f32();
+        if !self.expo.is_zero() {
+            let seconds = self.expo.as_secs_f32();
+            if t >= seconds {
+                return (self.target, 0.);
+            }
+            let u = t / seconds;
+            let dx = self.target - self.from;
+            let v = -EXPO * (-EXPO * u).exp() / (-EXPO).exp_m1();
+            return (self.from + dx * ease_out_expo(u), dx * v / seconds);
+        }
         if t > self.spring.settle(0.0005) {
             return (self.target, 0.0);
         }
@@ -101,6 +119,9 @@ impl Animated {
         if self.settled(now) {
             return Duration::ZERO;
         }
+        if !self.expo.is_zero() {
+            return self.expo.saturating_sub(now.saturating_duration_since(self.start));
+        }
         let gone = now.saturating_duration_since(self.start).as_secs_f32();
         const STEP: f32 = 0.004;
         let steps = ((self.spring.settle(0.0005) - gone) / STEP).max(0.0) as u32;
@@ -108,10 +129,17 @@ impl Animated {
         (0..=steps).rev().find(far).map_or(Duration::ZERO, |i| Duration::from_secs_f32((i + 1) as f32 * STEP))
     }
     pub fn settled(&self, now: Instant) -> bool {
-        self.instant || now.saturating_duration_since(self.start).as_secs_f32() > self.spring.settle(0.0005)
+        let elapsed = now.saturating_duration_since(self.start);
+        self.instant || if self.expo.is_zero() { elapsed.as_secs_f32() > self.spring.settle(0.0005) } else { elapsed >= self.expo }
     }
     pub fn set(&mut self, value: f32) {
         *self = Self { target: value, from: value, velocity: 0.0, instant: true, ..*self };
+    }
+    /// Retarget a size change from the currently displayed value.
+    pub fn expo_to(&mut self, now: Instant, target: f32, duration: Duration) -> f32 {
+        let from = self.value(now);
+        *self = Self { from, target, velocity: 0., start: now, instant: duration.is_zero() || from == target, expo: duration, ..*self };
+        from
     }
     /// Head for `target`, keeping position and velocity. Returns the starting velocity.
     pub fn go(&mut self, now: Instant, target: f32, spring: Option<Spring>) -> f32 {
@@ -120,7 +148,7 @@ impl Animated {
             return 0.0;
         };
         let (x, v) = self.at(now);
-        *self = Self { spring, from: x, velocity: v, target, start: now, instant: (x - target).abs() < 1e-4 && v.abs() < 1e-3 };
+        *self = Self { spring, expo: Duration::ZERO, from: x, velocity: v, target, start: now, instant: (x - target).abs() < 1e-4 && v.abs() < 1e-3 };
         v
     }
 }
@@ -182,6 +210,9 @@ impl Motion {
     /// Selection rings, dragged things finding their place, icon magnification.
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
+    }
+    pub fn compact(&self) -> Duration {
+        self.time(310.)
     }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
@@ -291,6 +322,27 @@ mod tests {
         assert!((x - x2).abs() < 1e-3 && (v - v2).abs() < 1e-2 && v > 0.0);
     }
 
+    #[test]
+    fn compact_resize_is_bounded_and_can_be_reversed() {
+        let t = Instant::now();
+        let len = Duration::from_millis(310);
+        let mut width = Animated::new(300.);
+        width.expo_to(t, 240., len);
+        let mut previous = 300.;
+        for i in 0..=310 {
+            let v = width.value(t + Duration::from_millis(i));
+            assert!(v <= previous && v >= 240.);
+            previous = v;
+        }
+        assert_eq!(previous, 240.);
+        let half = t + len / 2;
+        let shown = width.value(half);
+        assert_eq!(width.expo_to(half, 300., len), shown);
+        assert_eq!(width.value(half), shown);
+        assert_eq!(width.value(half + len), 300.);
+        width.expo_to(half + len, 240., Duration::ZERO);
+        assert_eq!(width.value(half + len), 240.);
+    }
     #[test]
     fn reduced_motion_is_instant() {
         let m = Motion { reduced: true, ..Default::default() };

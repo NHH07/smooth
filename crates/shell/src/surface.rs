@@ -819,11 +819,11 @@ impl Surface {
     pub fn page_cx<'a>(&self, cx: &Cx<'a>) -> Cx<'a> {
         Cx { scale: cx.scale * self.factor, ..*cx }
     }
-    fn rescale(&self, from: Option<f32>, curve: Option<Spring>) -> Result<()> {
+    fn rescale(&self, from: f32, time: Duration) -> Result<()> {
         let (ax, ay) = self.glass.anchor();
         for layer in [&self.page.root, &self.page.above] {
             layer.SetCenterPoint(Vector3 { X: self.page.size.w * ax, Y: self.page.size.h * ay, Z: 0.0 })?;
-            scale(layer, from, 1.0, curve, Duration::ZERO)?;
+            smooth_compose::glass::resize_bar(layer, from, time)?;
         }
         Ok(())
     }
@@ -895,10 +895,14 @@ impl Surface {
         } else if sized || other || was_factor != self.factor || dirty & views::topics(what) != 0 {
             self.page.paint(cx, &self.glass, what, content, false)?;
         }
-        if change != views::Change::Page && was_factor != self.factor {
-            self.rescale(Some(was_factor / self.factor), spring)?;
-        }
         self.rect = r;
+        if change != views::Change::Page && was_factor != self.factor {
+            let now = Instant::now();
+            let time = if spring.is_some() { cx.motion.compact() } else { Duration::ZERO };
+            let old = self.glass.shape(now).rect.h;
+            self.rescale(old / frame.rect.h.max(1.), time)?;
+            return self.glass.resize_bar(frame, time, now);
+        }
         self.glass.move_to(frame, spring)
     }
     /// Colours or sizes changed: start over, without a transition.
