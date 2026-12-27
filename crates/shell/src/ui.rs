@@ -276,6 +276,20 @@ impl<'a, 'p> Ui<'a, 'p> {
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
+    pub fn bar_scale_slider(&mut self, r: Rect) {
+        let v = self.st.cfg.bar.scale_position();
+        let label = smooth_core::i18n::tr("Bar size");
+        self.slider(r, v, None, label, Slide::BarScale);
+        let value = smooth_core::i18n::percent(self.st.cfg.bar.scale_percent);
+        let inside = r.inset(12., 0.);
+        let split = r.x + r.h + (r.w - r.h) * v;
+        self.p.clip(rect(r.x, r.y, split - r.x, r.h));
+        self.right(&value, inside, 12., 600, self.c.on_accent);
+        self.p.unclip();
+        self.p.clip(rect(split, r.y, r.right() - split, r.h));
+        self.right(&value, inside, 12., 600, self.c.text);
+        self.p.unclip();
+    }
     /// A thick slider with an icon inside.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);

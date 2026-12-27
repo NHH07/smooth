@@ -472,7 +472,11 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
                     glass(p, st, r, views::radius(&what, r.h));
-                    view(p, st, ctx, &what, r);
+                    let k = layout::bar_scale(st, ctx.monitor);
+                    p.inner_scaled(r, k, |p| {
+                        let area = p.area();
+                        view(p, st, ctx, &what, area);
+                    });
                 }
             }
             Some(x) => {

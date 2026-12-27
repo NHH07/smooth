@@ -218,6 +218,7 @@ impl Body {
 /// the pointer, the picture inside gives way and hops.
 struct Live {
     sprite: Sprite,
+    scale: f32,
     pic: Option<(ContainerVisual, Layer)>,
     dot: Option<Frame>,
 }
@@ -454,7 +455,9 @@ impl Page {
             let r = px(s.r, k);
             let was = old.remove(&s.key);
             let fresh = was.is_none();
-            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None });
+            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None, scale: k });
+            let resampled = live.scale != k;
+            live.scale = k;
             let q = r.h / 2.0;
             match &s.draw {
                 Drawn::Dot(col) => {
@@ -478,7 +481,7 @@ impl Page {
                         live.pic = Some((holder, l));
                     }
                     let (holder, l) = live.pic.as_ref().unwrap();
-                    if fresh || changed || l.stale() {
+                    if fresh || resampled || changed || l.stale() {
                         // Twice the pixels where the picture may grow.
                         let more = if s.magnify { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
@@ -489,12 +492,12 @@ impl Page {
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
                         holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
                     }
-                    if fresh {
+                    if fresh || resampled {
                         // It stands on the edge of the screen; the mark turns around its middle.
                         let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
-                    if fresh && s.magnify {
+                    if (fresh || resampled) && s.magnify {
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
                             cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
@@ -787,9 +790,44 @@ pub struct Surface {
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
+    /// Scale of the resting bar relative to panels. Positions and the glass
+    /// bounds always stay in the monitor's normal logical coordinates.
+    pub factor: f32,
 }
 
 impl Surface {
+    fn factor(cx: &Cx, what: &What) -> f32 {
+        if matches!(what, What::Island(_)) {
+            crate::layout::bar_scale(cx.st, cx.ctx.monitor)
+        } else {
+            1.0
+        }
+    }
+    fn page_rect(&self, r: Rect) -> Rect {
+        if self.factor == 1.0 {
+            r
+        } else {
+            rect(0.0, 0.0, r.w / self.factor, r.h / self.factor)
+        }
+    }
+    pub fn project(&self, r: Rect) -> Rect {
+        let k = self.factor;
+        rect(self.rect.x + r.x * k, self.rect.y + r.y * k, r.w * k, r.h * k)
+    }
+    // Keep layout and input in logical units, but rasterise each island
+    // directly at the final monitor DPI times the current bar scale.
+    pub fn page_cx<'a>(&self, cx: &Cx<'a>) -> Cx<'a> {
+        Cx { scale: cx.scale * self.factor, ..*cx }
+    }
+    fn rescale(&self, from: Option<f32>, curve: Option<Spring>) -> Result<()> {
+        let (ax, ay) = self.glass.anchor();
+        for layer in [&self.page.root, &self.page.above] {
+            layer.SetCenterPoint(Vector3 { X: self.page.size.w * ax, Y: self.page.size.h * ay, Z: 0.0 })?;
+            scale(layer, from, 1.0, curve, Duration::ZERO)?;
+        }
+        Ok(())
+    }
+
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
         let glass = Glass::new(cx.gfx, overlay)?;
@@ -798,9 +836,9 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, factor: Self::factor(cx, what) };
         s.glass.move_to(s.shape(cx, r), None)?;
-        s.page.paint(cx, &s.glass, what, r, false)?;
+        s.page.paint(&s.page_cx(cx), &s.glass, what, s.page_rect(r), false)?;
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
@@ -815,27 +853,32 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
-        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
+        let was_factor = self.factor;
+        self.factor = Self::factor(cx, what);
+        let frame = self.shape(cx, r);
+        let content = self.page_rect(r);
+        let cx = &self.page_cx(cx);
+        let sized = (px(content, cx.scale).w, px(content, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
             self.key = key;
             self.swapped = true;
-            self.page.paint(cx, &self.glass, what, r, true)?;
+            self.page.paint(cx, &self.glass, what, content, true)?;
         } else if change == views::Change::Page {
             self.key = key;
             let ring = self.page.ring.as_ref().and_then(|f| f.at());
             let mut next = Page::new(cx, &self.glass)?;
             // The selection frame crosses over from the old page.
             if let Some(at) = ring {
-                let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.st.pal.accent)?;
+                let f = Frame::new(cx.gfx, (px(content, cx.scale).w, px(content, cx.scale).h), (2.0 * cx.scale).round(), cx.st.pal.accent)?;
                 f.go(at, 12.0 * cx.scale, None, Duration::ZERO)?;
                 next.root.Children()?.InsertAtTop(&f.visual)?;
-                next.size = px(r, cx.scale);
+                next.size = px(content, cx.scale);
                 self.glass.pin(&next.root, next.size.w, next.size.h)?;
                 self.glass.pin(&next.above, next.size.w, next.size.h)?;
                 next.ring = Some(f);
             }
-            next.paint(cx, &self.glass, what, r, false)?;
+            next.paint(cx, &self.glass, what, content, false)?;
             let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
@@ -849,20 +892,24 @@ impl Surface {
             let was = std::mem::replace(&mut self.page, next);
             was.leave(out)?;
             self.old.push((was, Instant::now() + out));
-        } else if sized || other || dirty & views::topics(what) != 0 {
-            self.page.paint(cx, &self.glass, what, r, false)?;
+        } else if sized || other || was_factor != self.factor || dirty & views::topics(what) != 0 {
+            self.page.paint(cx, &self.glass, what, content, false)?;
+        }
+        if change != views::Change::Page && was_factor != self.factor {
+            self.rescale(Some(was_factor / self.factor), spring)?;
         }
         self.rect = r;
-        self.glass.move_to(self.shape(cx, r), spring)
+        self.glass.move_to(frame, spring)
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        let cx = &self.page_cx(cx);
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }
         let mut next = Page::new(cx, &self.glass)?;
-        next.paint(cx, &self.glass, &self.what, self.rect, false)?;
+        next.paint(cx, &self.glass, &self.what, self.page_rect(self.rect), false)?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
             b.resume(cx, &self.what, old.scroll)?;
         }

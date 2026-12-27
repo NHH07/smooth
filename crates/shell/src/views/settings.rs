@@ -240,6 +240,10 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            if let Some(q) = l.row(tr("Bar size"), "", 212.) {
+                let r = rect(q.right() - 200., q.cy() - 14., 200., 28.);
+                l.ui.bar_scale_slider(r);
+            }
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(

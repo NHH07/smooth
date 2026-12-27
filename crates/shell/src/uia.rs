@@ -7,11 +7,11 @@
 #![allow(non_upper_case_globals)]
 use crate::app::App;
 use crate::overlay::Slot;
-use crate::state::{Act, Field, What};
+use crate::state::{Act, Field, Slide, What};
 use crate::surface::Place;
 use crate::ui::Role;
 use crate::win::{self, Ev};
-use smooth_core::config::Island;
+use smooth_core::config::{Bar, Island};
 use smooth_core::Rect;
 use smooth_platform::util::{hwnd, id as handle};
 use std::cell::RefCell;
@@ -34,6 +34,23 @@ pub enum Ask {
     Text(String),
 }
 
+#[derive(Clone, Copy)]
+struct Range {
+    min: f64,
+    max: f64,
+    step: f64,
+}
+impl Range {
+    const LEVEL: Self = Self { min: 0., max: 100., step: 5. };
+    const BAR: Self = Self { min: Bar::MIN_PERCENT as f64, max: Bar::MAX_PERCENT as f64, step: 1. };
+    fn value(self, position: f32) -> f64 {
+        (self.min + position as f64 * (self.max - self.min)).round()
+    }
+    fn position(self, value: f64) -> f32 {
+        ((value - self.min) / (self.max - self.min)).clamp(0., 1.) as f32
+    }
+}
+
 #[derive(Clone)]
 struct Node {
     id: usize,
@@ -44,6 +61,7 @@ struct Node {
     /// In pixels of the window.
     r: Rect,
     value: f32,
+    range: Range,
     text: Option<String>,
     secret: bool,
     hidden: bool,
@@ -110,7 +128,7 @@ pub fn publish(a: &App) {
             let Some(f) = s.surface(slot).filter(|_| !matches!(slot, Slot::Bar(i) if !s.side.shows(i))) else { continue };
             let group = surface_no(slot) << 20 | GROUP;
             let px = |r: Rect| crate::surface::px(r, s.scale);
-            let node = Node { id: group, parent: 0, name: crate::views::title(&a.st, &f.what), role: None, r: px(f.rect), value: 0.0, text: None, secret: false, hidden: false };
+            let node = Node { id: group, parent: 0, name: crate::views::title(&a.st, &f.what), role: None, r: px(f.rect), value: 0.0, range: Range::LEVEL, text: None, secret: false, hidden: false };
             out.nodes.push(node.clone());
             for p in f.page.order() {
                 let (Some(spot), Some(r)) = (f.page.spot(p), f.page.place(p)) else { continue };
@@ -128,8 +146,9 @@ pub fn publish(a: &App) {
                     parent: group,
                     name: if spot.detail.is_empty() { spot.label.clone() } else { format!("{}, {}", spot.label, spot.detail) },
                     role: Some(spot.role),
-                    r: px(r.offset(f.rect.x, f.rect.y)),
+                    r: px(f.project(r)),
                     value: spot.value,
+                    range: if matches!(spot.act, Act::Slide(Slide::BarScale)) { Range::BAR } else { Range::LEVEL },
                     text: field.map(|x| if x == Field::WifiPassword { String::new() } else { a.st.draft(x).to_string() }),
                     secret: field == Some(Field::WifiPassword),
                     hidden,
@@ -420,26 +439,27 @@ impl ISelectionItemProvider_Impl for Item_Impl {
 }
 impl IRangeValueProvider_Impl for Item_Impl {
     fn SetValue(&self, v: f64) -> Result<()> {
-        ask(self.win, self.id, Ask::Value((v / 100.0).clamp(0.0, 1.0) as f32));
+        let position = self.get(|n| n.range.position(v))?;
+        ask(self.win, self.id, Ask::Value(position));
         Ok(())
     }
     fn Value(&self) -> Result<f64> {
-        self.get(|n| (n.value as f64 * 100.0).round())
+        self.get(|n| n.range.value(n.value))
     }
     fn IsReadOnly(&self) -> Result<BOOL> {
         Ok(false.into())
     }
     fn Maximum(&self) -> Result<f64> {
-        Ok(100.0)
+        self.get(|n| n.range.max)
     }
     fn Minimum(&self) -> Result<f64> {
-        Ok(0.0)
+        self.get(|n| n.range.min)
     }
     fn LargeChange(&self) -> Result<f64> {
         Ok(10.0)
     }
     fn SmallChange(&self) -> Result<f64> {
-        Ok(5.0)
+        self.get(|n| n.range.step)
     }
 }
 impl IValueProvider_Impl for Item_Impl {
@@ -458,6 +478,16 @@ impl IValueProvider_Impl for Item_Impl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bar_values_round_trip_in_displayed_percent() {
+        let range = Range::BAR;
+        assert_eq!((range.min, range.max, range.step), (70., 150., 1.));
+        for n in 70..=150 {
+            assert_eq!(range.value(range.position(n as f64)), n as f64);
+        }
+        assert_eq!(Range::LEVEL.value(0.5), 50.);
+        assert_eq!(Range::LEVEL.step, 5.);
+    }
     #[test]
     fn numbers_lead_back_to_places() {
         let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(Island::ALL.iter().map(|i| Slot::Bar(*i)));

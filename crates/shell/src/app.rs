@@ -45,6 +45,7 @@ pub enum Tick {
     /// Is anything covering a screen?
     Look,
     Cover,
+    ResizeBar,
     Tip,
     /// The pointer left a preview.
     Unhover,
@@ -609,6 +610,14 @@ impl App {
             Tick::Look => {
                 self.look_around();
                 self.after(Tick::Look, 2000);
+            }
+            Tick::ResizeBar => {
+                if matches!(self.grab, crate::input::Grab::Slide(Slide::BarScale, ..)) {
+                    self.after(Tick::ResizeBar, 120);
+                } else {
+                    self.reserve();
+                    self.look_around();
+                }
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
@@ -1642,7 +1651,7 @@ impl App {
             let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
             let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
-            Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
+            Some(button.map_or(bar.rect, |b| bar.project(b.r)))
         });
         if self.game && matches!(what, What::Start | What::Switcher) {
             if let Some(screen) = self.screen(monitor) {
@@ -2139,6 +2148,11 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        // Preview the size immediately, but change Explorer's work area once,
+        // after the slider has settled.
+        if was.bar.scale_percent != now.bar.scale_percent {
+            self.later(Tick::ResizeBar, 150);
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

@@ -13,9 +13,34 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
+pub fn bar_scale(st: &State, _monitor: isize) -> f32 {
+    st.cfg.bar.scale_percent as f32 / 100.
+}
+pub fn bar_margin(st: &State, monitor: isize) -> f32 {
+    MARGIN * bar_scale(st, monitor)
+}
+pub fn reservation(st: &State) -> f32 {
+    STRIP * bar_scale(st, st.main)
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    let k = bar_scale(st, ctx.monitor);
+    let margin = bar_margin(st, ctx.monitor);
+    if k == 1.0 {
+        return row_layout(st, sh, ctx, grown, margin);
+    }
+    // Measure content at native resolution. Only resting islands shrink, so an open
+    // settings or quick panel keeps its normal font size and available height.
+    let mut full = Ctx { w: ctx.w / k, h: ctx.h / k, ..*ctx };
+    let grown = grown.map(|(i, (w, h))| (i, (w / k, h / k)));
+    let items = row_layout(st, sh, &mut full, grown, margin / k);
+    ctx.apps = full.apps;
+    items.into_iter().map(|(i, r)| (i, rect(r.x * k, r.y * k, r.w * k, r.h * k))).collect()
+}
+
+fn row_layout(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, margin: f32) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
@@ -62,7 +87,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
     let bottom = st.cfg.bar.edge == Edge::Bottom;
-    let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
+    let line = if bottom { ctx.h - margin - bar::PILL_H / 2.0 } else { margin + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
@@ -79,7 +104,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = bar_margin(st, ctx.monitor) + bar::pill_height(st) * bar_scale(st, ctx.monitor) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -90,15 +115,16 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
-    let bottom = ctx.h - MARGIN - bar::PILL_H;
-    let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
+    let inset = bar_margin(st, ctx.monitor) + bar::PILL_H * bar_scale(st, ctx.monitor) - 3.0;
+    let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(ctx.h - inset) - gap - s.1 } else { from.bottom().max(inset) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
-    if if bottom { y > ctx.h - STRIP } else { y < STRIP } {
-        return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { STRIP }, 0.0, 0.0), s, 4.0);
+    let strip = reservation(st);
+    if if bottom { y > ctx.h - strip } else { y < strip } {
+        return above(st, ctx, rect(x, if bottom { ctx.h - strip } else { strip }, 0.0, 0.0), s, 4.0);
     }
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
@@ -160,6 +186,24 @@ mod tests {
                 for (i, r) in &v {
                     assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{i:?} {r:?} on {w}x{h}");
                 }
+            }
+        }
+    }
+    #[test]
+    fn changing_the_bar_size_leaves_open_panels_at_their_normal_size() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(2560., 1440.);
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            for value in 70..=150 {
+                st.cfg.bar.scale_percent = value;
+                let factor = value as f32 / 100.;
+                assert!((reservation(&st) - STRIP * factor).abs() < 0.01);
+                let row = islands(&st, &sh, &mut ctx, Some((Island::Status, (384., 440.))));
+                let size = |id| row.iter().find(|x| x.0 == id).unwrap().1;
+                assert!((size(Island::Status).w - 384.).abs() < 0.01);
+                assert!((size(Island::Status).h - 440.).abs() < 0.01);
+                assert!((size(Island::Apps).h - bar::H * factor).abs() < 0.01);
             }
         }
     }
