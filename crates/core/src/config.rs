@@ -316,7 +316,8 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            // Personal build (branch `hai`): no prompts to replace it with the upstream release.
+            updates: false,
         }
     }
 }
