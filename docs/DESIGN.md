@@ -193,6 +193,15 @@ reaches it), whether the pointer called it back, whether something of it is open
 - To notice windows that come close, Smooth listens to the end of every move, and to changes of place only from the thread of the window in
   front: listened to globally, they are reported for everything that moves, the pointer included. A look every two seconds catches the rest.
 
+## A bar that stays
+
+- Next to a maximised window the bar can be smaller. The strip kept free for it already has the smaller height, so windows are not resized
+  when that happens. While the pointer is on it, the bar has its full size and reaches over the window (`full_size` in `shell/app.rs`).
+- Icons grow in a wave around the pointer and make way for each other. All of it is expressions of the compositor on three numbers: where the
+  pointer is, how strong the wave is and how far it reaches. `core/layout.rs` has the same formulas for what is clicked.
+- The plate of the section grows with the row. At the end of the bar it grows inwards, and it never gets nearer to a neighbour than the gap;
+  without room the icons only grow.
+
 ## Moving windows
 
 A preview dragged out of the bar becomes a card of its own (`Overlay::haul`). It follows the pointer without a spring, on every

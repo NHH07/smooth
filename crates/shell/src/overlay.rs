@@ -159,6 +159,8 @@ pub struct Overlay {
     /// The pointer is over the apps, at this place of the page as it rests.
     magnified: bool,
     lens_x: f32,
+    /// Where that is on the screen.
+    pointer_x: f32,
     wave: Option<layout::Wave>,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
@@ -245,6 +247,7 @@ impl Overlay {
             lens: Lens::new(gfx)?,
             magnified: false,
             lens_x: 0.0,
+            pointer_x: 0.0,
             wave: None,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
@@ -931,6 +934,11 @@ impl Overlay {
                 Lens::detach_glass(p.glass.props())?;
             }
         }
+        if self.magnified {
+            // The bar may have another size now, under a pointer that rests.
+            self.lens_x = w.rest((self.pointer_x - self.bar[n].1.rect.x) / self.bar[n].1.factor);
+            self.lens.follow(self.lens_x * k)?;
+        }
         let left = self.bar[n].1.rect.x;
         for (i, s) in &self.bar {
             if s.plate != at {
@@ -955,7 +963,7 @@ impl Overlay {
         if let (Some(x), Some(w), Some(s)) = (x, self.wave, self.surface(Slot::Bar(Island::Apps))) {
             let at = w.rest((x - s.rect.x) / s.factor);
             let _ = self.lens.follow(at * s.factor * self.scale);
-            self.lens_x = at;
+            (self.lens_x, self.pointer_x) = (at, x);
         }
         if was != self.magnified {
             let time = if self.magnified { motion.popover() } else { motion.popover().mul_f32(1.15) };

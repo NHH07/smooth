@@ -211,6 +211,8 @@ pub struct Bar {
     pub scale_percent: u16,
     /// Reduce the bar on screens with a maximised window when it would stay visible.
     pub compact_maximized: bool,
+    /// A bar made smaller by that is as large as ever while the pointer is on it.
+    pub compact_grows: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -440,7 +442,8 @@ impl Default for Bar {
             reserve_space: true,
             line: true,
             scale_percent: 100,
-            compact_maximized: false,
+            compact_maximized: true,
+            compact_grows: true,
             icon_size: 26.0,
             magnify: true,
             magnify_strength: 0.45,

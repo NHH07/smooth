@@ -284,6 +284,10 @@ impl App {
                 self.screens[n].magnify(&self.st, at.map(|a| a.0), self.motion);
             }
         }
+        if matches!(hit, Some((_, Slot::Bar(_), _))) && self.st.cfg.bar.compact_grows && self.st.compact.contains(&self.screens[n].m.id) {
+            // Not for a pointer that only passes by.
+            self.after(Tick::Look, 60);
+        }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
         // Pointing chooses in the switcher only after the cursor has moved.

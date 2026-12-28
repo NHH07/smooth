@@ -202,6 +202,8 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// The screen whose small bar has its full size, because the pointer is on it.
+    grown: Option<isize>,
     pub game: bool,
     visible: bool,
     /// The player whose sound moves the bars.
@@ -312,6 +314,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            grown: None,
             game: false,
             visible: true,
             listening: None,
@@ -1469,6 +1472,7 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         let compact_enabled = self.st.cfg.bar.compact_maximized && self.st.cfg.bar.hide == Hide::Never;
         let mut compact = Vec::new();
+        let mut grown = None;
         self.reached.clear();
         for s in &self.screens {
             if self.st.cfg.bar.hide == Hide::Covered {
@@ -1483,9 +1487,23 @@ impl App {
             if fullscreen {
                 covered.push(s.m.id);
             }
+            let pointed = matches!(self.hover, Some((w, Slot::Bar(_), _)) if w == s.input);
+            let used = self.shown.menu.as_ref().is_some_and(|p| p.monitor == s.m.id)
+                || self.shown.panel.as_ref().is_some_and(|p| p.monitor == s.m.id && !in_the_middle(&p.what))
+                || !matches!(self.grab, crate::input::Grab::None);
+            let full = self.st.cfg.bar.compact_grows && full_size(self.grown == Some(s.m.id), pointed, used);
             if compact_enabled && (fullscreen || self.st.wins.iter().any(|w| !w.minimized && w.monitor == s.m.id && wins::maximized_on(w.hwnd, s.m.id))) {
-                compact.push(s.m.id);
+                if full {
+                    grown = Some(s.m.id);
+                } else {
+                    compact.push(s.m.id);
+                }
             }
+        }
+        self.grown = grown;
+        if grown.is_some() {
+            // Small again soon after the pointer has left.
+            self.after(Tick::Look, 300);
         }
         if self.st.compact != compact {
             self.st.compact = compact;
@@ -2179,7 +2197,7 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
-        if g(&was) != g(&now) || was.bar.compact_maximized != now.bar.compact_maximized {
+        if g(&was) != g(&now) || was.bar.compact_maximized != now.bar.compact_maximized || was.bar.compact_grows != now.bar.compact_grows {
             self.take_over();
             self.look_around();
         }
@@ -2285,6 +2303,12 @@ impl App {
     }
 }
 
+/// Does a bar that is small next to a maximised window get its full size? Pointing at it is enough; what was opened from it then keeps it
+/// that way, but something opened with a key does not make it move.
+fn full_size(was: bool, pointed: bool, used: bool) -> bool {
+    pointed || was && used
+}
+
 /// Whether Smooth should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -2313,6 +2337,13 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_small_bar_grows_for_the_pointer_only() {
+        assert!(full_size(false, true, false) && full_size(true, true, true));
+        assert!(!full_size(false, false, true), "Start was opened with its key");
+        assert!(full_size(true, false, true), "the pointer went on into the panel");
+        assert!(!full_size(true, false, false));
+    }
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.

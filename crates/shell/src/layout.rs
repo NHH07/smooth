@@ -439,6 +439,7 @@ mod tests {
     fn changing_the_bar_size_leaves_open_panels_at_their_normal_size() {
         let sh = shared();
         let (mut ctx, mut st) = screen(2560., 1440.);
+        st.cfg.bar.compact_maximized = false;
         for edge in [Edge::Top, Edge::Bottom] {
             st.cfg.bar.edge = edge;
             for value in 70..=150 {
@@ -461,6 +462,7 @@ mod tests {
     fn maximising_affects_one_bar_but_never_the_panels_or_work_area() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920., 1080.);
+        st.cfg.bar.compact_maximized = false;
         assert_eq!(reservation(&st), STRIP);
         st.cfg.bar.compact_maximized = true;
         let reserved = reservation(&st);
