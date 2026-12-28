@@ -5,8 +5,6 @@ use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
-const COLS: usize = 6;
-const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
@@ -21,30 +19,40 @@ pub fn pinned(st: &State) -> Vec<String> {
     }
 }
 /// The apps listed below the pins.
-fn listed(st: &State) -> &[smooth_platform::apps::App] {
-    if st.cfg.search.all_apps {
-        &st.apps
-    } else {
-        &[]
+fn listed(st: &State) -> Vec<&smooth_platform::apps::App> {
+    if !st.cfg.search.all_apps {
+        return vec![];
     }
+    // The ones hidden from the grid are still one search away.
+    st.apps.iter().filter(|a| !st.cfg.search.hidden_apps.iter().any(|h| h == &a.id)).collect()
 }
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let c = &st.cfg.search;
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+        return (c.start_w.min(ctx.w), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
-    let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
-    let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
-    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    // The box is the user's: width and height stand on their own, up to the whole screen.
+    (c.start_w.min(ctx.w), c.start_h.min(ctx.h))
+}
+fn cols(st: &State) -> usize {
+    st.cfg.search.start_cols.max(1) as usize
+}
+fn icon(st: &State) -> f32 {
+    st.cfg.search.start_icon
+}
+fn gap(st: &State) -> f32 {
+    st.cfg.search.start_gap
+}
+/// The whole cell under one tile: the picture, its name and the air between.
+fn tile_h(st: &State) -> f32 {
+    icon(st) * 2.0 + 12.0
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -59,17 +67,23 @@ pub fn draw(ui: &mut Ui) {
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
     let list = 30.0
-        + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
+        + pinned(st).len().div_ceil(cols(st)).max(1) as f32 * (tile_h(st) + gap(st))
         + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
+        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(cols(st)) as f32 * (tile_h(st) + gap(st)) };
     ui.out.body = Some((a, list));
 
     let me = foot.cut_left(260.0);
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
-    ui.p.fill(pic, 15.0, c.accent);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
-    let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
-    ui.center(&initial, pic, 13.5, 600, c.on_accent);
+    // The account's own picture when Windows has one; a lettered badge when it does not.
+    match st.face.as_ref().and_then(|p| st.icon(&format!("{}{}", crate::icons::FACE, p))) {
+        Some(b) => ui.p.image(&b, pic, 15.0, 1.0),
+        None => {
+            ui.p.fill(pic, 15.0, c.accent);
+            let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
+            ui.center(&initial, pic, 13.5, 600, c.on_accent);
+        }
+    }
     ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
     ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
@@ -90,13 +104,28 @@ fn recent(st: &State) -> usize {
     }
 }
 
-fn tile(ui: &mut Ui, r: Rect, id: &str) {
+fn tile(ui: &mut Ui, r: Rect, id: &str, drag: bool) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
-    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    let s = ui.spot(q, &name, 16.0, Act::Launch(id.into()));
+    s.alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    // Only the pinned row is in the user's own order, so only it can be put in a new one.
+    s.drag = drag.then(|| id.to_string());
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
-    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
+    let s = icon(ui.st);
+    ui.picture(&IconRef::App(key.into()), rect(q.cx() - s / 2.0, q.y + ((q.h - 28.0 - s) / 2.0).max(4.0), s, s));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+}
+/// Which pinned tile the pointer stands on while one is dragged: for the reorder.
+pub fn pin_at(st: &State, r: Rect, x: f32, y: f32) -> Option<usize> {
+    let (c, g) = (cols(st), gap(st));
+    let (x0, y0) = (r.x + PAD, r.y + PAD + 48.0 + 12.0);
+    if x < x0 || y < y0 {
+        return None;
+    }
+    let col = ((x - x0) * c as f32 / (r.w - 2.0 * PAD + g)).floor() as usize;
+    let row = ((y - y0) / (tile_h(st) + g)).floor() as usize;
+    (col < c).then(|| row * c + col)
 }
 
 pub fn body(ui: &mut Ui) {
@@ -105,11 +134,11 @@ pub fn body(ui: &mut Ui) {
     ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     let pins = pinned(st);
     if pins.is_empty() {
-        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
+        ui.text(tr("Right-click an app to pin it here"), a.cut_top(tile_h(st) + gap(st)).inset(6.0, 0.0), 13.0, 400, c.faint);
     }
-    for row in pins.chunks(COLS) {
-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, id);
+    for row in pins.chunks(cols(st)) {
+        for (id, r) in row.iter().zip(a.cut_top(tile_h(st) + gap(st)).columns(cols(st), gap(st))) {
+            tile(ui, r, id, true);
         }
     }
     if recent(st) > 0 {
@@ -129,9 +158,9 @@ pub fn body(ui: &mut Ui) {
     if !listed(st).is_empty() {
         ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, &app.id);
+    for row in listed(st).chunks(cols(st)) {
+        for (app, r) in row.iter().zip(a.cut_top(tile_h(st) + gap(st)).columns(cols(st), gap(st))) {
+            tile(ui, r, &app.id, false);
         }
     }
 }
