@@ -145,7 +145,7 @@ pub fn draw(ui: &mut Ui) {
             }
         } else {
             let sh = ui.p.shared();
-            let content = if on == Tab::Todo { st.todos.iter().map(|t| todo_height(&sh, &t.text)).sum() } else { rows as f32 * row_height(on) + 34.0 };
+            let content = if on == Tab::Todo { st.todos.iter().map(|t| todo_height(sh, &t.text)).sum() } else { rows as f32 * row_height(on) + 34.0 };
             ui.out.body = Some((list, content));
         }
     }
@@ -343,7 +343,7 @@ pub fn body(ui: &mut Ui) {
             let sh = ui.p.shared();
             for (i, t) in st.todos.iter().enumerate() {
                 // As high as the text is, with the box and the button at its first line.
-                let h = todo_height(&sh, &t.text);
+                let h = todo_height(sh, &t.text);
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let s = ui.spot(hit, &t.text, 10.0, Act::TodoDone(i));
