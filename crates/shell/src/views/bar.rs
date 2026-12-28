@@ -102,6 +102,9 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Weather => st.weather.as_ref().map_or(String::new(), |w| degrees(st, w.temp)),
+        Island::Quick => format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume)),
+        Island::Clock => smooth_core::i18n::long_date(Date::of(st.now)) + ", " + &st.clock(minutes(st.now)),
         _ => String::new(),
     }
 }
@@ -140,7 +143,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Weather => st.weather.as_ref().map(|_| (tr("Weather").to_string(), Act::Toggle(What::Weather))),
+        Island::Quick => Some((tr("Quick settings").to_string(), Act::Toggle(What::Quick(Quick::Main)))),
+        Island::Clock => Some((tr("Home").to_string(), Act::Toggle(What::Home))),
+        Island::Apps | Island::Tray => None,
     }
 }
 
@@ -268,55 +274,44 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
-        Island::Status => {
-            f.gap(6.0);
-            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
-                let from = f.x;
-                // The clickable area goes under what is drawn, so reserve it first.
-                f.gap(9.0);
-                draw(f);
-                f.gap(9.0);
-                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
-                if let Some(ui) = &mut f.ui {
-                    let s = ui.spot(r, label, 16.0, act);
-                    s.alt = Act::Open(What::Menu(Menu::Bar));
-                    s.detail = detail;
-                }
-            };
-            if let Some(w) = &st.weather {
-                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
-                    f.gap(5.0);
-                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
-                });
-            }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
-                if !st.in_use.microphone.is_empty() {
-                    f.icon(g::MIC, 13.0, c.warn);
-                    f.gap(7.0);
-                }
-                if !st.in_use.camera.is_empty() {
-                    f.icon(g::CAMERA, 13.0, c.good);
-                    f.gap(7.0);
-                }
-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
-                if let Some(b) = &st.battery {
-                    f.gap(8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
-                    f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
-                }
-            });
-            let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+        // What was one island is three blocks. Nothing to say, no width: the weather before a town is chosen.
+        Island::Weather => {
+            let Some(w) = &st.weather else { return };
+            f.gap(10.0);
+            f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+            f.gap(5.0);
+            f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+            f.gap(10.0);
+            return;
+        }
+        Island::Quick => {
+            f.gap(10.0);
+            if !st.in_use.microphone.is_empty() {
+                f.icon(g::MIC, 13.0, c.warn);
                 f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
-            });
-            f.gap(6.0);
+            }
+            if !st.in_use.camera.is_empty() {
+                f.icon(g::CAMERA, 13.0, c.good);
+                f.gap(7.0);
+            }
+            f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
+            f.gap(8.0);
+            f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+            if let Some(b) = &st.battery {
+                f.gap(8.0);
+                f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                f.gap(3.0);
+                f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+            }
+            f.gap(10.0);
+            return;
+        }
+        Island::Clock => {
+            f.gap(10.0);
+            f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+            f.gap(7.0);
+            f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+            f.gap(10.0);
             return;
         }
         _ => {}

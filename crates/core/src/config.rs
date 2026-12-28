@@ -96,7 +96,10 @@ impl Engine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Island {
-    Status,
+    /// What used to be one island called `status`: the weather, the quick settings and the date, each a block of its own.
+    Weather,
+    Quick,
+    Clock,
     Pill,
     Apps,
     Memory,
@@ -113,7 +116,9 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] = &[
-        Island::Status,
+        Island::Weather,
+        Island::Quick,
+        Island::Clock,
         Island::Pill,
         Island::Apps,
         Island::Memory,
@@ -127,9 +132,9 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// The pill, the apps and the quick settings are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Pill | Island::Apps | Island::Quick)
     }
 }
 
@@ -244,15 +249,28 @@ impl Bar {
             }
         }
     }
+    /// The layout of this build, for a fresh install and for settings written before the bar had sections. On the left the pill and the
+    /// weather, in the middle the apps, on the right whatever else is on, then the limits, the programs in the background, the date and,
+    /// at the edge, the quick settings. Islands that are not on the bar stay off it.
+    pub fn arrange_default(&mut self) {
+        use Island::*;
+        let on = |i: Island| self.order.contains(&i);
+        let named = [Pill, Weather, Apps, Ai, Tray, Clock, Quick, ShowDesktop];
+        let others: Vec<Island> = self.order.iter().copied().filter(|i| !named.contains(i)).collect();
+        let left: Vec<Island> = [Pill, Weather].into_iter().filter(|i| on(*i)).collect();
+        let right: Vec<Island> = others.iter().copied().chain([Ai, Tray, Clock, Quick, ShowDesktop].into_iter().filter(|i| on(*i))).collect();
+        let order: Vec<Island> = left.iter().copied().chain([Apps].into_iter().filter(|i| on(*i))).chain(right.iter().copied()).collect();
+        (self.order, self.left, self.right) = (order, left, right);
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
             if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+                let at = self.order.iter().position(|i| *i == Island::Clock).unwrap_or(0);
                 self.order.insert(at, Island::Tray);
-                self.set_align(Island::Tray, self.align(Island::Status));
+                self.set_align(Island::Tray, self.align(Island::Clock));
             }
         }
     }
@@ -385,9 +403,9 @@ impl Default for Look {
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
-        Self {
+        let mut bar = Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Weather, Quick, Clock, Pill, Apps, Ai],
             left: vec![],
             right: vec![],
             all_screens: true,
@@ -405,7 +423,9 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
-        }
+        };
+        bar.arrange_default();
+        bar
     }
 }
 impl Default for Home {
@@ -453,10 +473,32 @@ impl Ai {
         }
     }
 }
+/// Settings written before the status island was taken apart name it in `order`, `left` and `right`. It becomes the three
+/// blocks it was made of, in the order they were drawn. Done on the raw text, because an island this version does not know would
+/// cost the whole list. Returns whether the bar already has sections: only when neither `left` nor `right` is in the file
+/// is the layout of this build put in, and one that is empty on purpose is left alone.
+fn migrate_islands(t: &mut toml::Table) -> bool {
+    let Some(bar) = t.get_mut("bar").and_then(|b| b.as_table_mut()) else { return false };
+    let sections = bar.contains_key("left") || bar.contains_key("right");
+    for key in ["order", "left", "right"] {
+        let Some(list) = bar.get_mut(key).and_then(|l| l.as_array_mut()) else { continue };
+        let old = std::mem::take(list);
+        for v in old {
+            if v.as_str() == Some("status") {
+                list.extend(["weather", "quick", "clock"].map(|n| toml::Value::String(n.into())));
+            } else {
+                list.push(v);
+            }
+        }
+    }
+    sections
+}
+
 impl Config {
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
-        let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
+        let Ok(mut t) = text.parse::<toml::Table>() else { return Config::default() };
+        let sections = migrate_islands(&mut t);
         fn section<T: for<'a> Deserialize<'a> + Default + Serialize>(t: &toml::Table, k: &str) -> T {
             let Some(v) = t.get(k) else { return T::default() };
             if let Ok(x) = v.clone().try_into() {
@@ -486,6 +528,9 @@ impl Config {
             ai: section(&t, "ai"),
         };
         c.repair();
+        if !sections {
+            c.bar.arrange_default();
+        }
         c
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
@@ -502,7 +547,7 @@ impl Config {
         seen.clear();
         self.bar.left.retain(|i| seen.insert(*i));
         self.bar.right.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Quick, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
@@ -548,6 +593,49 @@ mod tests {
     }
 
     #[test]
+    fn the_status_island_becomes_three_blocks_in_the_layout_of_this_build() {
+        use Island::*;
+        let old = "[bar]\norder = ['pill', 'apps', 'tray', 'status', 'ai']\ntray_pins = ['app:chat:1', 'guid:0000']\nedge = 'top'\nmagnify = false\n";
+        let c = Config::parse(old);
+        assert_eq!(c.bar.order, [Pill, Weather, Apps, Ai, Tray, Clock, Quick]);
+        assert_eq!((c.bar.left.as_slice(), c.bar.right.as_slice()), ([Pill, Weather].as_slice(), [Ai, Tray, Clock, Quick].as_slice()));
+        assert_eq!(c.bar.align(Apps), Align::Middle);
+        // Nothing else of the old settings is lost, and an island that was off stays off.
+        assert_eq!((c.bar.edge, c.bar.magnify, c.bar.tray_pins.len()), (Edge::Top, false, 2));
+        assert!(!c.bar.order.contains(&Disk) && !c.bar.order.contains(&Github));
+        // Islands that were on go inside the right section, in front of the limits.
+        let c = Config::parse("[bar]\norder = ['wallpaper', 'cpu', 'status', 'pill', 'apps', 'ai', 'show-desktop']");
+        assert_eq!(c.bar.right, [Wallpaper, Cpu, Ai, Clock, Quick, ShowDesktop]);
+        assert_eq!(c.bar.left, [Pill, Weather]);
+        // The result is what is saved, and read again it is the same and is not arranged once more.
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn status_inside_sections_is_taken_apart_too() {
+        use Island::*;
+        let c = Config::parse("[bar]\norder = ['status', 'pill', 'apps']\nleft = ['status']\nright = ['pill']\n");
+        assert_eq!((c.bar.left.as_slice(), c.bar.right.as_slice()), ([Weather, Quick, Clock].as_slice(), [Pill].as_slice()));
+        assert_eq!(c.bar.order, [Weather, Quick, Clock, Pill, Apps]);
+    }
+    #[test]
+    fn sections_left_empty_on_purpose_are_not_arranged_again() {
+        let c = Config::parse("[bar]\norder = ['pill', 'apps', 'quick']\nleft = []\nright = []\n");
+        assert!(c.bar.left.is_empty() && c.bar.right.is_empty());
+        assert_eq!(c.bar.align(Island::Pill), Align::Middle);
+    }
+    #[test]
+    fn a_new_install_has_the_layout_of_this_build() {
+        use Island::*;
+        let c = Config::default();
+        assert_eq!(c.bar.left, [Pill, Weather]);
+        assert_eq!(c.bar.right, [Disk, Memory, Cpu, Ai, Clock, Quick]);
+        assert_eq!(c.bar.order, [Pill, Weather, Apps, Disk, Memory, Cpu, Ai, Clock, Quick]);
+        assert_eq!(Config::parse(""), c);
+        let mut again = c.bar.clone();
+        again.arrange_default();
+        assert_eq!(again, c.bar);
+    }
+    #[test]
     fn the_tray_starts_next_to_the_clock() {
         let mut c = Config::parse("[bar]\nright = ['status']");
         c.bar.toggle_tray_pin("app:chat:1");
@@ -560,7 +648,7 @@ mod tests {
     #[test]
     fn an_island_is_in_one_section_only() {
         let mut c = Config::parse("[bar]\nleft = ['disk', 'disk', 'tray']\nright = ['tray', 'status']");
-        assert_eq!((c.bar.left.clone(), c.bar.right.clone()), (vec![Island::Disk, Island::Tray], vec![Island::Status]));
+        assert_eq!((c.bar.left.clone(), c.bar.right.clone()), (vec![Island::Disk, Island::Tray], vec![Island::Weather, Island::Quick, Island::Clock]));
         c.bar.set_align(Island::Tray, Align::Right);
         assert_eq!((c.bar.align(Island::Tray), c.bar.align(Island::Pill)), (Align::Right, Align::Middle));
         c.bar.place(Island::Github, Some(Align::Left));
@@ -590,11 +678,12 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         c.bar.toggle_tray_pin("guid:2222");
         assert_eq!(c.bar.tray_pins, ["app:chat:1", "guid:2222"]);
-        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]));
+        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Clock]));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.tray_pins, ["guid:2222"]);
-        c.bar.order.rotate_left(1);
+        c.bar.order.retain(|i| *i != Island::Tray);
+        c.bar.order.push(Island::Tray);
         c.bar.toggle_tray_pin("guid:2222");
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
@@ -613,7 +702,7 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        for must in [Island::Pill, Island::Apps, Island::Quick] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
