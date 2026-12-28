@@ -31,6 +31,8 @@ pub struct Win {
     pub exe: String,
     pub pid: u32,
     pub minimized: bool,
+    /// It stays above the others.
+    pub on_top: bool,
     pub monitor: isize,
 }
 
@@ -149,7 +151,8 @@ impl Lister {
                 }
                 let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
                 let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize };
-                Some(Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, monitor })
+                let on_top = WINDOW_EX_STYLE(unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32).contains(WS_EX_TOPMOST);
+                Some(Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, on_top, monitor })
             })
             .collect();
         let live: std::collections::HashSet<isize> = out.iter().map(|w| w.hwnd).collect();
@@ -439,6 +442,20 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
         q.left < r && q.right > l && q.top < b && q.bottom > t
     }
 }
+/// Is the bar of a monitor in the way of the window in front there? `list` goes from front to back, and what is behind the
+/// one in front does not count. A small window that is pinned above the others is not the one in front, unless it reaches
+/// the bar itself. So does one that hangs over from the next monitor.
+pub fn in_the_way(list: &[Win], monitor: isize, reaches: impl Fn(&Win) -> bool) -> bool {
+    for w in list.iter().filter(|w| !w.minimized) {
+        if reaches(w) {
+            return true;
+        }
+        if w.monitor == monitor && !w.on_top {
+            return false;
+        }
+    }
+    false
+}
 fn is_shell_overlay(class: &str, exe: &str) -> bool {
     if matches!(class, "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "ForegroundStaging") {
         return true;
@@ -659,6 +676,20 @@ pub fn describe(exe: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_the_window_in_front_sends_the_bar_away() {
+        let w = |hwnd, monitor, minimized, on_top| Win { hwnd, title: "x".into(), aumid: String::new(), exe: String::new(), pid: 1, minimized, on_top, monitor };
+        // Those from 10 on reach the bar.
+        let away = |list: &[Win]| in_the_way(list, 1, |w| w.hwnd >= 10);
+        assert!(away(&[w(10, 1, false, false), w(1, 1, false, false)]));
+        assert!(!away(&[w(1, 1, false, false), w(10, 1, false, false)]), "behind another");
+        assert!(away(&[w(1, 1, true, false), w(10, 1, false, false)]), "a minimised one is not in front");
+        assert!(away(&[w(1, 1, false, true), w(10, 1, false, false)]), "a pinned video is not in front");
+        assert!(away(&[w(11, 1, false, true), w(1, 1, false, false)]), "unless it is in the way itself");
+        assert!(away(&[w(2, 2, false, false), w(10, 1, false, false)]), "each monitor has its own");
+        assert!(away(&[w(10, 2, false, false), w(1, 1, false, false)]), "it hangs over");
+        assert!(!away(&[w(10, 1, true, false)]) && !away(&[]));
+    }
     #[test]
     fn a_window_shows_the_icon_it_was_given() {
         unsafe {

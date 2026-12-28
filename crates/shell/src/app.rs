@@ -615,7 +615,15 @@ impl App {
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
-                    self.close(false);
+                    let (x, y) = self.pointer();
+                    // On its way from the bar to the pictures there is a gap to cross.
+                    let crossing =
+                        self.hover.is_none() && matches!(self.panel(), Some(What::Windows(_))) && self.screens.iter().any(|s| s.nest(&self.st).is_some_and(|r| r.contains(x as f32, y as f32)));
+                    if crossing {
+                        self.after(Tick::Unhover, 150);
+                    } else {
+                        self.close(false);
+                    }
                 }
             }
             Tick::Reveal => {
@@ -1454,8 +1462,7 @@ impl App {
         for s in &self.screens {
             if self.st.cfg.bar.hide == Hide::Covered {
                 let areas = s.areas(&self.st);
-                let reaches = |w: &wins::Win| !w.minimized && areas.iter().any(|&a| wins::reaches(w.hwnd, s.m.id, a));
-                if self.st.wins.iter().any(reaches) {
+                if wins::in_the_way(&self.st.wins, s.m.id, |w| areas.iter().any(|&a| wins::reaches(w.hwnd, s.m.id, a))) {
                     self.reached.push(s.m.id);
                 }
             }

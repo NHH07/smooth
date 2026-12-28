@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
-use smooth_core::config::{Align, Edge, Island};
+use smooth_core::config::{Align, Edge, Hide, Island};
 use smooth_core::layout::covered;
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -135,6 +135,9 @@ struct Plate {
     rect: Rect,
 }
 
+/// How long the thin lines of a hidden bar take to come and go.
+const LINE_FADE: Duration = Duration::from_millis(200);
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -156,6 +159,10 @@ pub struct Overlay {
     thumbs_for: Vec<(isize, Rect)>,
     strip: Option<Strip>,
     strip_at: Option<Instant>,
+    /// The thin lines that stay at the edge while the bar is hidden, one for each section.
+    lines: Vec<(Align, Frame)>,
+    /// What they are painted for: whether an app wants to be looked at.
+    lines_warn: bool,
     pub bar: Vec<(Island, Surface)>,
     /// The plates of glass under the islands of each section, each with what takes it and its islands over the edge and back.
     plates: Vec<Plate>,
@@ -190,6 +197,8 @@ pub struct Overlay {
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
+    /// The window itself is hidden.
+    asleep: bool,
 }
 
 impl Overlay {
@@ -233,6 +242,8 @@ impl Overlay {
             thumbs_for: vec![],
             strip: None,
             strip_at: None,
+            lines: vec![],
+            lines_warn: false,
             bar: vec![],
             plates: vec![],
             leaving_plates: vec![],
@@ -256,6 +267,7 @@ impl Overlay {
             unseen: false,
             kept_off: false,
             hide_at: None,
+            asleep: false,
         };
         win::visible(show, true);
         win::visible(input, true);
@@ -300,7 +312,10 @@ impl Overlay {
             p.glass.style(&self.style, &st.pal)?;
         }
         self.target = None;
-        Ok(())
+        for (_, f) in self.lines.drain(..) {
+            self.bars.Children()?.Remove(&f.visual)?;
+        }
+        self.trace(st)
     }
 
     /// Keep maximised windows off the bar.
@@ -551,6 +566,63 @@ impl Overlay {
             self.pictures(motion);
         }
         self.mask(st);
+        self.linger(st, Duration::from_millis(60));
+        self.trace(st)
+    }
+
+    /// A hidden bar leaves thin lines where it was, if that is wanted and nothing is full screen here.
+    fn leaves_lines(&self, st: &State) -> bool {
+        st.cfg.bar.line && st.cfg.bar.hide != Hide::Never && !self.kept_off
+    }
+    /// The window goes a while after everything in it has left, or stays for the lines.
+    fn linger(&mut self, st: &State, time: Duration) {
+        if self.side != Side::Gone {
+            return;
+        }
+        if self.leaves_lines(st) {
+            self.hide_at = None;
+            if self.asleep {
+                self.wake();
+            }
+        } else if self.hide_at.is_none() && !self.asleep {
+            self.hide_at = Some(Instant::now() + time);
+        }
+    }
+    /// Draw those lines, as wide as the sections, or take them away.
+    fn trace(&mut self, st: &State) -> Result<()> {
+        let on = self.side != Side::Here && self.leaves_lines(st);
+        // An app that wants to be looked at cannot say so on a bar that is away.
+        let warn = on && st.tasks_on(self.ctx.monitor).iter().any(|t| st.alert(t));
+        let color = if warn { st.pal.warn } else { st.pal.accent };
+        let mut wide = vec![];
+        if on {
+            // Where the whole bar rests, also while only its pill is out.
+            let mut ctx = self.ctx;
+            let placed = layout::arranged(st, &self.gfx.shared, &mut ctx);
+            wide.extend(layout::plate_rects(st, ctx, &placed, |_| true).into_iter().filter(|p| p.1.w > 0.0).map(|(p, r)| (p.align, layout::thin_line(st, ctx, r))));
+        }
+        for (a, r) in &wide {
+            let r = px(*r, self.scale);
+            let f = match self.lines.iter().position(|l| l.0 == *a) {
+                Some(n) => &self.lines[n].1,
+                None => {
+                    let f = Frame::new(&self.gfx, (self.m.w as f32, self.m.h as f32), 0.0, color)?;
+                    self.bars.Children()?.InsertAtBottom(&f.visual)?;
+                    self.lines.push((*a, f));
+                    &self.lines.last().unwrap().1
+                }
+            };
+            f.go(r, r.h / 2.0, None, LINE_FADE)?;
+        }
+        for (a, f) in &self.lines {
+            if !wide.iter().any(|w| w.0 == *a) {
+                f.hide(LINE_FADE)?;
+            }
+            if warn != self.lines_warn {
+                f.color(&self.gfx, color)?;
+            }
+        }
+        self.lines_warn = warn;
         Ok(())
     }
 
@@ -863,7 +935,7 @@ impl Overlay {
         let time = self.carry(st, motion, from, |a| Some(plate_shows(&self.placed, side, a)).filter(|on| *on != plate_shows(&self.placed, was, a)));
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
-            self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
+            self.linger(st, time + Duration::from_millis(60));
             if !self.kept_off {
                 win::raise(self.input);
             }
@@ -871,6 +943,7 @@ impl Overlay {
             self.wake();
         }
         self.mask(st);
+        let _ = self.trace(st);
     }
     /// Islands that come or go while their plate stays fade by themselves. A plate that comes or goes takes its islands along.
     fn sync(&self, motion: Motion, was: Side, now: Side) {
@@ -888,6 +961,7 @@ impl Overlay {
     }
     fn wake(&mut self) {
         self.hide_at = None;
+        self.asleep = false;
         win::visible(self.show, true);
         win::raise(self.show);
         win::raise(self.input);
@@ -896,6 +970,8 @@ impl Overlay {
     pub fn keep_off(&mut self, st: &State, on: bool) {
         if std::mem::replace(&mut self.kept_off, on) != on {
             self.mask(st);
+            self.linger(st, LINE_FADE);
+            let _ = self.trace(st);
         }
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
@@ -906,7 +982,7 @@ impl Overlay {
         }
         if self.side == Side::Gone {
             self.wake();
-            self.hide_at = Some(Instant::now() + time);
+            self.linger(st, time);
         }
         let _ = self.touch.at(x * self.scale, if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 } else { 0.0 }, time);
     }
@@ -1036,6 +1112,7 @@ impl Overlay {
         soon(self.fading_drags.iter().map(|f| f.1).min());
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
+            self.asleep = true;
             win::visible(self.show, false);
         }
         soon(self.hide_at);
@@ -1046,6 +1123,9 @@ impl Overlay {
             win::raise(self.show);
             win::raise(self.input);
         } else if !self.kept_off {
+            if !self.asleep {
+                win::raise(self.show);
+            }
             win::raise(self.input);
         }
     }

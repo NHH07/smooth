@@ -205,6 +205,8 @@ pub struct Bar {
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    /// A thin line stays at the edge while the bar is hidden.
+    pub line: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -413,6 +415,7 @@ impl Default for Bar {
             floating_panels: true,
             hide: Hide::Never,
             reserve_space: true,
+            line: true,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,

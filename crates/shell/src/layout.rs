@@ -12,6 +12,10 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
+/// The thin line of a hidden bar, and what is between it and the edge.
+const LINE: f32 = 3.0;
+const LINE_GAP: f32 = 2.0;
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Rect)> {
     arranged(st, sh, ctx).into_iter().map(|(i, _, r)| (i, r)).collect()
@@ -88,6 +92,13 @@ pub fn plate_rects(st: &State, ctx: Ctx, placed: &[(Island, Align, Rect)], shown
             (p, r)
         })
         .collect()
+}
+
+/// What stays of a plate of glass at the edge while the bar is hidden.
+pub fn thin_line(st: &State, ctx: Ctx, plate: Rect) -> Rect {
+    let w = (plate.w - bar::PILL_H).max(LINE * 4.0);
+    let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - LINE_GAP - LINE } else { LINE_GAP };
+    rect(plate.cx() - w / 2.0, y, w, LINE)
 }
 
 /// Where a panel goes sideways: over its section when it belongs to an island, so that a plate of glass and what opens from it
@@ -228,6 +239,19 @@ mod tests {
         let up = plate_rects(&st, ctx, &v, |_| true);
         assert_eq!((up[0].1.bottom(), up[0].1.h > rest[0].1.h), (rest[0].1.bottom(), true));
         assert_eq!(up[1].1, rest[1].1, "the other plates stay as they were");
+    }
+    #[test]
+    fn a_hidden_bar_leaves_a_line_under_each_section() {
+        for edge in [Edge::Bottom, Edge::Top] {
+            let (ctx, mut st) = screen(1920.0, 1080.0);
+            st.cfg.bar.edge = edge;
+            for plate in [rect(MARGIN, 1000.0, 300.0, 46.0), rect(700.0, 1000.0, 50.0, 46.0)] {
+                let r = thin_line(&st, ctx, plate);
+                assert_eq!((r.cx(), r.h), (plate.cx(), LINE));
+                assert!(r.x >= plate.x && r.right() <= plate.right() && r.y >= 0.0 && r.bottom() <= ctx.h);
+                assert_eq!(edge == Edge::Bottom, r.y > 540.0);
+            }
+        }
     }
     #[test]
     fn panels_line_up_with_the_plate_they_come_from() {
