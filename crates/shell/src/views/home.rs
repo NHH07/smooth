@@ -2,6 +2,7 @@
 use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, tr, weekday_short};
@@ -11,6 +12,11 @@ use smooth_core::{rect, Rect};
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+/// The room of the lists below the tabs, and of the text of a to-do: what is left of it beside the box and the delete button.
+const LIST_W: f32 = W - 2.0 * PAD;
+const TODO_W: f32 = LIST_W - 8.0 - 20.0 - 10.0 - 30.0 - 4.0;
+/// A row of the events of a day is at least this high.
+const EVENT_ROW: f32 = 40.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -29,16 +35,34 @@ fn weeks(st: &State) -> usize {
     let start = first.week_start(st.cfg.general.week_starts_monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
-fn agenda_height(st: &State) -> f32 {
-    let n = st.agenda(st.day).len();
-    if n == 0 {
-        40.0
+/// How high a to-do is: all of its text, broken into lines.
+fn todo_height(sh: &Shared, text: &str) -> f32 {
+    (sh.measure(text, 13.0, 400, Some(TODO_W)).1 + 18.0).max(row_height(Tab::Todo))
+}
+/// One event of the day: how high its row is, and whether the place is on the line of the title (when it is short and there is room).
+fn event_row(sh: &Shared, title: &str, place: &str, own: bool) -> (f32, bool) {
+    let w = LIST_W - 18.0 - 62.0 - if own { 32.0 } else { 0.0 } - 8.0;
+    let (one, (tw, th)) = (sh.measure(title, 13.0, 400, None).1, sh.measure(title, 13.0, 400, Some(w)));
+    let inline = !place.is_empty() && th <= one * 1.5 && w - tw > 60.0;
+    let more = if place.is_empty() || inline { 0.0 } else { sh.measure(place, 12.0, 400, Some(w)).1 + 2.0 };
+    ((th + more + 20.0).max(EVENT_ROW), inline)
+}
+/// The rows of the day's events, and how high they are together.
+fn events(st: &State, sh: &Shared) -> (Vec<(f32, bool)>, f32) {
+    let rows: Vec<_> = st.agenda(st.day).iter().map(|(_, _, title, place, own)| event_row(sh, title, place, own.is_some())).collect();
+    let total = rows.iter().map(|r| r.0).sum();
+    (rows, total)
+}
+/// How high the list of the day's events is shown, with `room` below the calendar: all of it, as far as the screen allows.
+fn events_view(total: f32, room: f32) -> f32 {
+    if total == 0.0 {
+        EVENT_ROW
     } else {
-        n.min(4) as f32 * 40.0
+        total.min(room.max(4.0 * EVENT_ROW))
     }
 }
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
@@ -51,7 +75,8 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        let fixed = y + 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + 8.0 + 40.0 + PAD - 4.0;
+        y = fixed + events_view(events(st, sh).1, ctx.h - 24.0 - fixed);
     }
     (W, y.min(ctx.h - 24.0))
 }
@@ -119,8 +144,9 @@ pub fn draw(ui: &mut Ui) {
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
             }
         } else {
-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+            let sh = ui.p.shared();
+            let content = if on == Tab::Todo { st.todos.iter().map(|t| todo_height(&sh, &t.text)).sum() } else { rows as f32 * row_height(on) + 34.0 };
+            ui.out.body = Some((list, content));
         }
     }
     if h.calendar {
@@ -314,13 +340,17 @@ pub fn body(ui: &mut Ui) {
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
         Tab::Todo => {
+            let sh = ui.p.shared();
             for (i, t) in st.todos.iter().enumerate() {
+                // As high as the text is, with the box and the button at its first line.
+                let h = todo_height(&sh, &t.text);
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let s = ui.spot(hit, &t.text, 10.0, Act::TodoDone(i));
                 s.role = Role::Toggle(t.done);
                 r.cut_left(8.0);
-                let b = r.cut_left(20.0).center(18.0, 18.0);
+                let b = rect(r.x + 1.0, r.y + 9.0, 18.0, 18.0);
+                r.cut_left(20.0);
                 if t.done {
                     ui.p.fill(b, 6.0, c.accent);
                     ui.p.icon(g::CHECK, b, 11.0, c.on_accent);
@@ -328,8 +358,11 @@ pub fn body(ui: &mut Ui) {
                     ui.p.stroke(b, 6.0, 1.6, c.faint);
                 }
                 r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
-                ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
+                let del = r.cut_right(30.0);
+                ui.icon_button(rect(del.x + 2.0, r.y + 5.0, 26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
+                r.cut_right(4.0);
+                let style = smooth_compose::TextStyle { size: 13.0, weight: 400, align: Align::Left, color: if t.done { c.faint } else { c.text }, wrap: true };
+                ui.p.text(&t.text, rect(r.x, r.y + 9.0, r.w, h - 12.0), style);
             }
         }
         Tab::Notes => {
@@ -401,31 +434,77 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);
+    let sh = ui.p.shared();
+    let (rows, total) = events(st, sh);
+    // What is below the list: the gap and the field, and what is left of the padding.
+    let view = events_view(total, a.h - 44.0).min((a.h - 44.0).max(EVENT_ROW));
+    let area = a.cut_top(view);
     if list.is_empty() {
-        ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
+        ui.text(tr("Nothing planned"), area.inset(4.0, 0.0), 13.0, 400, c.dim);
     }
-    for (i, (start, end, title, place, own)) in list.iter().take(4).enumerate() {
-        let mut r = a.cut_top(40.0).inset(0.0, 2.0);
+    // Longer than its place: it scrolls by itself, and only what is in view can be touched.
+    let limit = (total - area.h).max(0.0);
+    if limit > 0.5 {
+        ui.out.roll = Some((area, total));
+    }
+    let top = if st.agenda_at.0 == st.day { st.agenda_at.1.clamp(0.0, limit) } else { 0.0 };
+    ui.p.clip(area);
+    let mut y = area.y - top;
+    for ((start, end, title, place, own), (h, inline)) in list.iter().zip(rows) {
+        let row = rect(area.x, y, area.w, h);
+        y += h;
+        if row.bottom() < area.y || row.y > area.bottom() {
+            continue;
+        }
+        let mut r = row.inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
         ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
         r.cut_left(18.0);
         let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.h24()) };
-        ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
+        ui.text(&when, rect(r.x, r.y, 62.0, 36.0), 12.5, 600, c.dim);
+        r.cut_left(62.0);
         if let Some(k) = own {
-            ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
+            let del = r.cut_right(32.0);
+            let b = rect(del.x + 3.0, r.y + 5.0, 26.0, 26.0);
+            if b.y >= area.y && b.bottom() <= area.bottom() {
+                ui.icon_button(b, g::CLOSE, tr("Delete"), Act::EventDelete(*k));
+            }
         }
-        if i == 3 && list.len() > 4 {
-            ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
+        r.cut_right(8.0);
+        let text = |color| smooth_compose::TextStyle { size: 13.0, weight: 400, align: Align::Left, color, wrap: true };
+        let th = sh.measure(title, 13.0, 400, Some(r.w)).1;
+        ui.p.text(title, rect(r.x, r.y + 9.0, r.w, th + 2.0), text(if past { c.dim } else { c.text }));
+        if !place.is_empty() {
+            if inline {
+                let w = sh.measure(title, 13.0, 400, None).0.min(r.w);
+                ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 10.0, 36.0), 12.0, 400, c.faint);
+            } else {
+                let style = smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.faint, wrap: true };
+                ui.p.text(place, rect(r.x, r.y + 9.0 + th + 2.0, r.w, r.h - th - 11.0), style);
+            }
         }
-        let w = ui.p.measure(title, 13.0, 400).min(r.w);
-        ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
-        if !place.is_empty() && r.w - w > 60.0 {
-            ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
-        }
+    }
+    ui.p.unclip();
+    if limit > 0.5 {
+        // The same thin thumb as the lists have, in the same colour.
+        let thumb = (area.h * area.h / total).max(24.0);
+        ui.p.fill(rect(area.right() - 3.0, area.y + (area.h - thumb) * top / limit, 3.0, thumb), 1.5, c.faint);
     }
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_events_of_a_day_get_all_the_room_the_screen_has() {
+        assert_eq!(events_view(0.0, 900.0), EVENT_ROW, "an empty day keeps one line for its words");
+        assert_eq!(events_view(500.0, 900.0), 500.0, "all of them, however many");
+        assert_eq!(events_view(500.0, 300.0), 300.0, "then it scrolls");
+        assert_eq!(events_view(500.0, 50.0), 4.0 * EVENT_ROW, "never less than the four it always had");
+    }
 }

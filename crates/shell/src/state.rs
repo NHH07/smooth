@@ -431,6 +431,8 @@ pub struct State {
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
+    /// How far the list of that day's events is scrolled.
+    pub agenda_at: (Date, f32),
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
@@ -515,6 +517,7 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
+            agenda_at: (Date::of(now), 0.0),
             month: false,
             drafts: Default::default(),
             field: None,

@@ -697,6 +697,18 @@ impl App {
             }
             return;
         }
+        // The events of a day scroll by themselves when there are more than fit.
+        let rolled = self.screens[n].surface(slot).and_then(|s| {
+            let (area, total) = s.page.out.roll?;
+            let (lx, ly) = s.local(x, y)?;
+            area.contains(lx, ly).then_some((total - area.h).max(0.0))
+        });
+        if let Some(limit) = rolled {
+            let now = if self.st.agenda_at.0 == self.st.day { self.st.agenda_at.1 } else { 0.0 };
+            self.st.agenda_at = (self.st.day, (now - delta as f32 / 120.0 * NOTCH).clamp(0.0, limit));
+            self.dirty |= topic::VIEW;
+            return;
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)

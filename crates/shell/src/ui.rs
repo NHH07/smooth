@@ -160,6 +160,8 @@ pub struct Out {
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
+    /// A second list that scrolls on its own, when it is longer than its place: where it is and how tall it would be.
+    pub roll: Option<(Rect, f32)>,
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,

@@ -94,6 +94,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Todo;
             What::Home
         }
+        // Long to-dos and a busy day: everything is written out, and the day scrolls.
+        "busy" => {
+            st.tab = Tab::Todo;
+            st.todos.insert(0, Todo { text: "Send the invoice for the second stage of the retaining wall to the client, with the signed minutes of the site meeting and the photos from last week".into(), done: false, day: st.day });
+            st.todos.insert(1, Todo { text: "Ask the supplier whether the 12 mm bars can be delivered before the Friday inspection or have to wait for the next truck".into(), done: false, day: st.day });
+            let day = st.day;
+            for (i, (t, p)) in [("Site meeting about the drainage of the lower terrace and the new access road", "Container office, north gate"), ("Call the surveyor", ""), ("Lunch with the team", "Corner place"), ("Check the formwork for the third lift before the concrete arrives", ""), ("Sign the delivery notes", "")].into_iter().enumerate() {
+                st.own.push(OwnEvent { title: if p.is_empty() { t.into() } else { format!("{t} – {p}") }, start: day.at(8 * 60 + i as i64 * 75) });
+            }
+            What::Home
+        }
         "notes" => {
             st.tab = Tab::Notes;
             What::Home
