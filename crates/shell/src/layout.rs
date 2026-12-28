@@ -29,7 +29,7 @@ pub fn arranged(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Align, R
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w).sum();
         let sections = [Align::Left, Align::Middle, Align::Right].iter().filter(|k| items.iter().any(|i| st.cfg.bar.align(i.kind) == **k)).count();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others - GAP * sections.saturating_sub(1) as f32);
+        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others - GAP * sections.saturating_sub(1) as f32 - bar::apps_rule(st, *ctx));
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;

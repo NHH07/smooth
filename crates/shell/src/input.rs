@@ -640,7 +640,13 @@ impl App {
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
         let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
-        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
+        let mut to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
+        // Pinned apps and open ones are two groups with a line between them: an app moves within its own.
+        let pinned = |k: &str| self.st.pins().iter().any(|p| p == k);
+        let same: Vec<usize> = (0..centres.len()).filter(|k| pinned(&centres[*k].0) == pinned(&id)).collect();
+        if let (Some(lo), Some(hi)) = (same.first(), same.last()) {
+            to = to.clamp(*lo, *hi);
+        }
         if to != from {
             let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
             if let (Some(a), Some(b)) = (place(&self.st, &id), place(&self.st, &centres[to].0)) {

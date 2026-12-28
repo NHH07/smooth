@@ -29,6 +29,8 @@ pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, Stri
             order.push(id.clone());
         }
     }
+    // The pinned apps stand together in front, the others that are open after them; each group keeps the user's order.
+    order.sort_by_key(|id| !pins.contains(id));
     order.iter().filter(|id| !hidden.contains(id)).map(|id| Task { id: id.clone(), windows: windows.iter().filter(|w| w.1 == *id).map(|w| w.0).collect(), pinned: pins.contains(id) }).collect()
 }
 
@@ -210,10 +212,12 @@ mod tests {
         let t = arrange(&mut o, &s(&["a", "b"]), &w, &[]);
         assert_eq!(ids(&t), "abxy");
         assert_eq!((t[2].windows.as_slice(), t[2].pinned, t[0].windows.len()), (&[1, 4][..], false, 0));
-        // Moved by the user: the arrangement holds, a closed app leaves, a new pin finds its place.
+        // Moved by the user: the arrangement holds within its group, a closed app leaves, a new pin finds its place, and a pin comes before every open app.
         o = s(&["x", "a", "b", "y"]);
         let t = arrange(&mut o, &s(&["a", "c", "b"]), &w[..2], &[]);
-        assert_eq!(ids(&t), "xacb");
+        assert_eq!(ids(&t), "acbx");
+        o = s(&["b", "y", "a"]);
+        assert_eq!(ids(&arrange(&mut o, &s(&["a", "b"]), &w, &[])), "bayx", "the open ones keep their order after the pins");
         assert_eq!(ids(&arrange(&mut o, &s(&["a"]), &w, &s(&["x"]))), "aby");
     }
     #[test]

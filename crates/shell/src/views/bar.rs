@@ -23,6 +23,18 @@ pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 /// How high the thin line between two islands of one plate is.
 pub const DIVIDER: f32 = 22.0;
+/// What the thin line between the pinned apps and the open ones takes of the row.
+pub const APPS_RULE: f32 = 9.0;
+/// Does the row of apps have both kinds, so that a line stands between them? Counted on all of them, so that the room is kept
+/// even when some are left to the button for more.
+pub fn apps_rule(st: &State, ctx: Ctx) -> f32 {
+    let tasks = st.tasks_on(ctx.monitor);
+    if tasks.iter().any(|t| t.pinned) && tasks.iter().any(|t| !t.pinned) {
+        APPS_RULE
+    } else {
+        0.0
+    }
+}
 
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -471,7 +483,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     });
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
-    for t in &tasks[..n] {
+    for (k, t) in tasks[..n].iter().enumerate() {
+        // Pinned apps stand in front; the open ones that are not pinned come after a thin line.
+        if k > 0 && tasks[k - 1].pinned && !t.pinned {
+            f.add(APPS_RULE, |ui, r| ui.rule(rect(r.cx().floor(), r.cy() - DIVIDER / 2.0, 1.0, DIVIDER)));
+        }
         f.add(SLOT, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
