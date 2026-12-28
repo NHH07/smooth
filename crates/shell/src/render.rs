@@ -506,7 +506,10 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 for (i, _, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let lead = plates.iter().any(|(pl, _)| pl.on.iter().any(|o| o.0 == i && o.1));
-                    view(p, st, ctx, &What::Island(i), r, lead);
+                    p.inner_scaled(r, layout::bar_scale(st, ctx.monitor), |p| {
+                        let area = p.area();
+                        view(p, st, ctx, &What::Island(i), area, lead);
+                    });
                 }
             }
             Some(x) => {

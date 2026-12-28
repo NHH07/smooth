@@ -315,6 +315,24 @@ impl Glass {
         }
         Ok(())
     }
+    /// Animate only a change of resting bar scale. Other glass operations
+    /// keep their normal spring and can retarget this animation mid-flight.
+    pub fn resize_bar(&self, shape: Shape, time: Duration, now: Instant) -> Result<()> {
+        if time.is_zero() {
+            return self.move_to(shape, None);
+        }
+        let targets = self.numbers(shape);
+        for (i, a) in self.values.borrow_mut().iter_mut().enumerate() {
+            let target = targets[i];
+            if a.target() == target {
+                continue;
+            }
+            let from = a.expo_to(now, target, time);
+            let anim = bar_transition(&self.gfx.compositor, from, target, time)?;
+            self.props.StartAnimation(NAMES[i], &anim)?;
+        }
+        Ok(())
+    }
     /// Where it is on screen right now.
     pub fn shape(&self, now: Instant) -> Shape {
         let v = self.values.borrow();
@@ -450,6 +468,27 @@ pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, dela
 
 /// Both sides of a visual's size, each animated on its own: other movements touch only one of them.
 const SIDES: [&HSTRING; 2] = [h!("Scale.X"), h!("Scale.Y")];
+
+fn bar_transition(c: &Compositor, from: f32, to: f32, time: Duration) -> Result<ScalarKeyFrameAnimation> {
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    a.InsertKeyFrame(0., from)?;
+    let curve: CompositionEasingFunction = match CompositionEasingFunction::CreateExponentialEasingFunction(c, CompositionEasingFunctionMode::Out, smooth_motion::EXPO) {
+        Ok(e) => e.cast()?,
+        Err(_) => ease(c)?.cast()?,
+    };
+    a.InsertKeyFrameWithEasingFunction(1., to, &curve)?;
+    a.SetDuration(span(time))?;
+    Ok(a)
+}
+
+pub fn resize_bar(v: &impl Interface, from: f32, time: Duration) -> Result<()> {
+    if time.is_zero() {
+        return scale(v, None, 1., None, Duration::ZERO);
+    }
+    let v: Visual = v.cast()?;
+    let anim = bar_transition(&v.Compositor()?, from, 1., time)?;
+    SIDES.iter().try_for_each(|axis| v.StartAnimation(axis, &anim))
+}
 
 pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> Result<()> {
     let v: Visual = v.cast()?;

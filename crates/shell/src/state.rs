@@ -128,6 +128,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    BarScale,
     IconSize,
     StartCols,
     StartW,
@@ -371,6 +372,7 @@ pub struct State {
 
     pub apps: Vec<os::apps::App>,
     pub wins: Vec<os::wins::Win>,
+    pub compact: Vec<isize>,
     /// Window → app id.
     pub owner: HashMap<isize, String>,
     pub names: HashMap<String, String>,
@@ -466,6 +468,7 @@ impl State {
             face: None,
             apps: vec![],
             wins: vec![],
+            compact: vec![],
             owner: Default::default(),
             names: Default::default(),
             active: 0,

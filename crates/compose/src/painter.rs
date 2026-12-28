@@ -443,10 +443,16 @@ impl<'a> Painter<'a> {
     }
     /// Draw inside `r` as if it were a painter of its own.
     pub fn inner(&mut self, r: Rect, draw: impl FnOnce(&mut Painter)) {
-        let base = Matrix3x2 { M31: self.base.M31 + r.x * self.scale, M32: self.base.M32 + r.y * self.scale, ..self.base };
-        let mut p = Painter::new(self.dc, self.gfx, base, self.scale, (r.w, r.h));
-        // Things may stick out of `r`, so only the outer limits count.
-        p.seen = self.seen.offset(-r.x, -r.y);
+        self.inner_scaled(r, 1.0, draw);
+    }
+    /// Render a scaled composition subtree using the same logical dimensions
+    /// as its live page, including during compact-bar previews.
+    pub fn inner_scaled(&mut self, r: Rect, k: f32, draw: impl FnOnce(&mut Painter)) {
+        let scale = self.scale * k;
+        let base = Matrix3x2 { M11: scale, M22: scale, M31: self.base.M31 + r.x * self.scale, M32: self.base.M32 + r.y * self.scale, ..self.base };
+        let mut p = Painter::new(self.dc, self.gfx, base, scale, (r.w / k, r.h / k));
+        let q = self.seen.offset(-r.x, -r.y);
+        p.seen = rect(q.x / k, q.y / k, q.w / k, q.h / k);
         draw(&mut p);
         drop(p);
         unsafe { self.dc.SetTransform(&self.base) }

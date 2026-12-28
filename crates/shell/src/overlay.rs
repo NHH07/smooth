@@ -133,6 +133,8 @@ struct Plate {
     carrier: Carrier,
     /// Where it is or is heading, in units of the interface.
     rect: Rect,
+    /// The size of the bar it is made for.
+    factor: f32,
 }
 
 /// How long the thin lines of a hidden bar take to come and go.
@@ -325,7 +327,7 @@ impl Overlay {
             self.strip_at = None;
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
+        let height = (layout::reservation(st) * self.scale).round() as i32;
         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, st.cfg.bar.edge == Edge::Top, height);
         self.strip_at = Some(Instant::now());
     }
@@ -334,7 +336,7 @@ impl Overlay {
         if self.strip.is_none() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
+        let height = (layout::reservation(st) * self.scale).round() as i32;
         let top = st.cfg.bar.edge == Edge::Top;
         if smooth_platform::taskbar::work_area(self.m.id).is_some_and(|w| smooth_platform::taskbar::strip_uncovered(w, &self.m, top, height)) {
             self.reserve(st, true);
@@ -343,7 +345,7 @@ impl Overlay {
     /// The parts of the monitor the islands need, down to the edge: `left, top, right, bottom`. Where they rest, not
     /// where they are now, or a bar that had left would be in nobody's way and come straight back.
     pub fn areas(&self, st: &State) -> Vec<(i32, i32, i32, i32)> {
-        let (m, h) = (&self.m, ((layout::STRIP + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+        let (m, h) = (&self.m, ((layout::bar_height(st, self.m.id) + layout::bar_margin(st, self.m.id)) * self.scale).round() as i32);
         let (top, bottom) = match st.cfg.bar.edge {
             Edge::Bottom => (m.y + m.h - h, m.y + m.h),
             Edge::Top => (m.y, m.y + h),
@@ -397,6 +399,7 @@ impl Overlay {
         let unseen = std::mem::take(&mut self.unseen);
         let k = self.scale;
 
+        let factor = layout::bar_scale(st, self.ctx.monitor);
         let mut old_plates = std::mem::take(&mut self.plates);
         let mut fresh = vec![];
         for (p, r) in &want {
@@ -411,8 +414,12 @@ impl Overlay {
                     } else {
                         motion.panel()
                     };
-                    o.glass.move_to(shape, spring)?;
-                    o.rect = *r;
+                    if o.factor != factor {
+                        o.glass.resize_bar(shape, if spring.is_some() { motion.compact() } else { Duration::ZERO }, Instant::now())?;
+                    } else {
+                        o.glass.move_to(shape, spring)?;
+                    }
+                    (o.rect, o.factor) = (*r, factor);
                     self.plates.push(o);
                 }
                 None => {
@@ -429,7 +436,7 @@ impl Overlay {
                         glass.pop_in(shape.rect.center_point(), motion.popover())?;
                     }
                     fresh.push(p.align);
-                    self.plates.push(Plate { align: p.align, glass, carrier, rect: *r });
+                    self.plates.push(Plate { align: p.align, glass, carrier, rect: *r, factor });
                 }
             }
         }
@@ -468,7 +475,7 @@ impl Overlay {
                     }
                     move_into(&s.glass.root, &home)?;
                     if *i == Island::Apps {
-                        s.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == What::Start))?;
+                        s.page.turn(&s.page_cx(&cx), panel.as_ref().is_some_and(|p| p.what == What::Start))?;
                     }
                     self.bar.push((*i, s));
                 }
@@ -835,7 +842,7 @@ impl Overlay {
             Slot::Pop => self.pop.as_mut(),
             Slot::Bar(i) => self.bar.iter_mut().find(|b| b.0 == i).map(|b| &mut b.1),
         }?;
-        Some(f(&cx, surface))
+        Some(f(&surface.page_cx(&cx), surface))
     }
     /// What is at a point, from the top layer down.
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
@@ -850,12 +857,12 @@ impl Overlay {
                 self.to_the_edge(st, i, f.rect).contains(x, y).then(|| ((x - f.rect.x).min(f.rect.w - 1.0), f.rect.h / 2.0))
             };
             let (lx, ly) = f.local(x, y).or_else(below)?;
-            Some((s, f.page.hit(lx, ly)))
+            Some((s, f.page.hit(lx / f.factor, ly / f.factor)))
         })
     }
     pub fn spot(&self, s: Slot, p: Place) -> Option<(&Spot, Rect)> {
         let f = self.surface(s)?;
-        Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
+        Some((f.page.spot(p)?, f.project(f.page.place(p)?)))
     }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
@@ -904,7 +911,7 @@ impl Overlay {
             let _ = if on {
                 let after = motion.wave(f - first);
                 if let Some(s) = self.bar.iter().find(|b| b.0 == Island::Apps && b.1.plate == Some(p.align)).map(|b| &b.1) {
-                    let _ = s.page.emerge(&cx, x - s.rect.x, after);
+                    let _ = s.page.emerge(&s.page_cx(&cx), (x - s.rect.x) / s.factor, after);
                 }
                 // What grows from less swings further, so the place of the pointer stands out.
                 let near = (1.0 - f / 600.0).max(0.0);
@@ -1040,14 +1047,14 @@ impl Overlay {
         let (b, at) = (&f.picture, f.at);
         let time = motion.flight();
         let k = self.scale;
-        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && self.side.shows(Island::Pill) && matches!(s.what, What::Island(_)))?.rect;
-        let to = px(views::bar::shot_place(st)?.offset(pill.x, pill.y), k);
+        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && self.side.shows(Island::Pill) && matches!(s.what, What::Island(_)))?;
+        let to = px(pill.project(views::bar::shot_place(st)?), k);
         // As large as the pointer can hold, and all of it on the screen.
         let w = (f.width * k).min(self.m.w as f32 / 3.0);
         let h = w * to.h / to.w;
         let on = |at: i32, size: f32, all: i32| (at as f32 - size / 2.0).clamp(12.0 * k, (all as f32 - size - 12.0 * k).max(12.0 * k));
         let from = rect(on(at.0 - self.m.x, w, self.m.w), on(at.1 - self.m.y, h, self.m.h), w, h);
-        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, time).ok()?;
+        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * pill.factor * k, f.fresh, time).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.shot_flight = Some(v);
         Some(time)

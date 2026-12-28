@@ -207,6 +207,10 @@ pub struct Bar {
     pub reserve_space: bool,
     /// A thin line stays at the edge while the bar is hidden.
     pub line: bool,
+    /// Size of the bar relative to the interface, in whole percent.
+    pub scale_percent: u16,
+    /// Reduce the bar on screens with a maximised window when it would stay visible.
+    pub compact_maximized: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -281,6 +285,15 @@ impl Bar {
 impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const MIN_PERCENT: u16 = 70;
+    pub const MAX_PERCENT: u16 = 150;
+    pub const STEPS: f32 = (Self::MAX_PERCENT - Self::MIN_PERCENT) as f32;
+    pub fn scale_position(&self) -> f32 {
+        (self.scale_percent as f32 - Self::MIN_PERCENT as f32) / Self::STEPS
+    }
+    pub fn percent_at(value: f32) -> u16 {
+        Self::MIN_PERCENT + (value.clamp(0., 1.) * Self::STEPS).round() as u16
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -416,6 +429,8 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             line: true,
+            scale_percent: 100,
+            compact_maximized: false,
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
@@ -574,6 +589,7 @@ impl Config {
         self.search.start_h = if self.search.start_h.is_finite() { self.search.start_h.clamp(SearchCfg::MIN_H, 4096.0) } else { 640.0 };
         self.search.start_icon = if self.search.start_icon.is_finite() { self.search.start_icon.clamp(30.0, 70.0) } else { 40.0 };
         self.search.start_gap = if self.search.start_gap.is_finite() { self.search.start_gap.clamp(0.0, 40.0) } else { 0.0 };
+        self.bar.scale_percent = self.bar.scale_percent.clamp(Bar::MIN_PERCENT, Bar::MAX_PERCENT);
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -694,6 +710,24 @@ mod tests {
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn bar_size_has_whole_percent_steps_and_an_unscaled_default() {
+        let mut c = Config::default();
+        assert_eq!(c.bar.scale_percent, 100);
+        for p in Bar::MIN_PERCENT..=Bar::MAX_PERCENT {
+            c.bar.scale_percent = p;
+            let v = c.bar.scale_position();
+            assert_eq!(Bar::percent_at(v), p);
+            assert_eq!(Bar::percent_at(v + 1. / Bar::STEPS), (p + 1).min(Bar::MAX_PERCENT));
+            assert_eq!(Bar::percent_at(v - 1. / Bar::STEPS), (p - 1).max(Bar::MIN_PERCENT));
+        }
+        for (input, expected) in [(1, 70), (127, 127), (999, 150)] {
+            c.bar.scale_percent = input;
+            c.repair();
+            assert_eq!(c.bar.scale_percent, expected);
+        }
     }
 
     #[test]

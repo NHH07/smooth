@@ -16,6 +16,26 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 const LINE: f32 = 3.0;
 const LINE_GAP: f32 = 2.0;
 
+const COMPACT: f32 = 0.8;
+const TIGHT_MARGIN: f32 = 4.;
+fn base_scale(st: &State) -> f32 {
+    st.cfg.bar.scale_percent as f32 / 100.
+}
+pub fn bar_scale(st: &State, monitor: isize) -> f32 {
+    base_scale(st) * if st.compact.contains(&monitor) { COMPACT } else { 1. }
+}
+pub fn bar_margin(st: &State, monitor: isize) -> f32 {
+    base_scale(st) * if st.compact.contains(&monitor) { TIGHT_MARGIN } else { MARGIN }
+}
+fn strip(st: &State, compact: bool) -> f32 {
+    base_scale(st) * if compact { bar::PILL_H * COMPACT + TIGHT_MARGIN * 2. - 2. } else { STRIP }
+}
+/// Reserve the final height before Windows maximises a window. Maximising and
+/// restoring change the visuals without asking Windows to resize a second time.
+pub fn reservation(st: &State) -> f32 {
+    strip(st, st.cfg.bar.compact_maximized)
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Rect)> {
     arranged(st, sh, ctx).into_iter().map(|(i, _, r)| (i, r)).collect()
@@ -23,6 +43,17 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Rect)> {
 
 /// The same, with the section each island stands in. Islands of one section touch, and share one plate of glass.
 pub fn arranged(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Align, Rect)> {
+    let k = bar_scale(st, ctx.monitor);
+    // Measure content at native resolution. Only the bar changes its size, panels keep theirs.
+    let mut full = Ctx { w: ctx.w / k, h: ctx.h / k, ..*ctx };
+    let items = row_layout(st, sh, &mut full, bar_margin(st, ctx.monitor) / k, MARGIN / k);
+    ctx.apps = full.apps;
+    items.into_iter().map(|(i, a, r)| (i, a, rect(r.x * k, r.y * k, r.w * k, r.h * k))).collect()
+}
+
+/// The row as if the bar had its natural size. `margin`: what is between the bar and the edge it is at; `side`: what is left free
+/// on both sides of it.
+fn row_layout(st: &State, sh: &Shared, ctx: &mut Ctx, margin: f32, side: f32) -> Vec<(Island, Align, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
@@ -33,7 +64,7 @@ pub fn arranged(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Align, R
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w).sum();
         let sections = [Align::Left, Align::Middle, Align::Right].iter().filter(|k| items.iter().any(|i| st.cfg.bar.align(i.kind) == **k)).count();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others - GAP * sections.saturating_sub(1) as f32 - bar::apps_rule(st, *ctx));
+        let (least, room) = (10.0 + bar::SLOT, ctx.w - side * 2.0 - others - GAP * sections.saturating_sub(1) as f32 - bar::apps_rule(st, *ctx));
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
@@ -46,15 +77,15 @@ pub fn arranged(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Align, R
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    let side = |k: Align| items.iter().filter(|i| st.cfg.bar.align(i.kind) == k).copied().collect::<Vec<_>>();
-    let (left, mut middle, mut right) = (side(Align::Left), side(Align::Middle), side(Align::Right));
+    let of = |k: Align| items.iter().filter(|i| st.cfg.bar.align(i.kind) == k).copied().collect::<Vec<_>>();
+    let (left, mut middle, mut right) = (of(Align::Left), of(Align::Middle), of(Align::Right));
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
     right.extend(middle.pop_if(|i| i.kind == Island::ShowDesktop));
     let sections = [(Align::Left, &left), (Align::Middle, &middle), (Align::Right, &right)];
-    let placed = rows(&left, &middle, &right, ctx.w, GAP, 0.0, MARGIN);
+    let placed = rows(&left, &middle, &right, ctx.w, GAP, 0.0, side);
     let section = |i: Island| sections.iter().find(|s| s.1.iter().any(|x| x.kind == i)).map_or(Align::Middle, |s| s.0);
-    let line = bar_line(st, *ctx);
     let bottom = st.cfg.bar.edge == Edge::Bottom;
+    let line = if bottom { ctx.h - margin - bar::PILL_H / 2.0 } else { margin + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = if p.kind == Island::Pill { bar::pill_height(st) } else { bar::H };
@@ -64,12 +95,17 @@ pub fn arranged(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Align, R
     placed.into_iter().map(place).collect()
 }
 
+/// How high the bar is at rest.
+pub fn bar_height(st: &State, monitor: isize) -> f32 {
+    bar::PILL_H * bar_scale(st, monitor)
+}
 /// The middle of the bar, from the top of the screen.
 pub fn bar_line(st: &State, ctx: Ctx) -> f32 {
+    let deep = bar_margin(st, ctx.monitor) + bar_height(st, ctx.monitor) / 2.0;
     if st.cfg.bar.edge == Edge::Bottom {
-        ctx.h - MARGIN - bar::PILL_H / 2.0
+        ctx.h - deep
     } else {
-        MARGIN + bar::PILL_H / 2.0
+        deep
     }
 }
 
@@ -79,15 +115,16 @@ pub fn bar_line(st: &State, ctx: Ctx) -> f32 {
 pub fn plate_rects(st: &State, ctx: Ctx, placed: &[(Island, Align, Rect)], shown: impl Fn(Island) -> bool) -> Vec<(Plate<Island>, Rect)> {
     let all = plates(placed.iter().filter(|p| shown(p.0)).map(|(i, a, r)| (*i, *a, r.x, r.w)));
     let line = bar_line(st, ctx);
+    let half = bar_height(st, ctx.monitor) / 2.0;
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     all.into_iter()
         .map(|p| {
-            let (mut top, mut end) = (line - bar::PILL_H / 2.0, line + bar::PILL_H / 2.0);
+            let (mut top, mut end) = (line - half, line + half);
             for (_, _, r) in placed.iter().filter(|(i, _, r)| r.w > 0.0 && p.on.iter().any(|o| o.0 == *i)) {
                 (top, end) = (top.min(r.y), end.max(r.bottom()));
             }
             // The edge side stays where it is, whatever grows.
-            let (top, end) = if bottom { (top, line + bar::PILL_H / 2.0) } else { (line - bar::PILL_H / 2.0, end) };
+            let (top, end) = if bottom { (top, line + half) } else { (line - half, end) };
             let r = rect(p.x, top, p.w, end - top);
             (p, r)
         })
@@ -116,7 +153,7 @@ pub fn anchor_x(ctx: Ctx, from: Rect, plate: Option<Rect>, w: f32) -> f32 {
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, plate: Option<Rect>, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = bar_margin(st, ctx.monitor) + bar::pill_height(st) * bar_scale(st, ctx.monitor) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = anchor_x(ctx, from, plate, w);
@@ -127,15 +164,16 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, plate: Option<Rect>, size: (f32
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, plate: Option<Rect>, s: (f32, f32), gap: f32) -> Rect {
     let x = anchor_x(ctx, from, plate, s.0);
-    let bottom = ctx.h - MARGIN - bar::PILL_H;
-    let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
+    let inset = bar_margin(st, ctx.monitor) + bar_height(st, ctx.monitor) - 3.0;
+    let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(ctx.h - inset) - gap - s.1 } else { from.bottom().max(inset) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
-    if if bottom { y > ctx.h - STRIP } else { y < STRIP } {
-        return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { STRIP }, 0.0, 0.0), None, s, 4.0);
+    let strip = strip(st, st.compact.contains(&ctx.monitor));
+    if if bottom { y > ctx.h - strip } else { y < strip } {
+        return above(st, ctx, rect(x, if bottom { ctx.h - strip } else { strip }, 0.0, 0.0), None, s, 4.0);
     }
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
@@ -315,6 +353,70 @@ mod tests {
             }
             let (first, last) = (v.iter().map(|i| i.1.x).fold(f32::MAX, f32::min), v.iter().map(|i| i.1.right()).fold(0.0, f32::max));
             assert!(first >= MARGIN - 0.01 && last <= w - MARGIN + 0.01, "{first} {last} on {w}");
+        }
+    }
+    #[test]
+    fn changing_the_bar_size_leaves_open_panels_at_their_normal_size() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(2560., 1440.);
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            for value in 70..=150 {
+                st.cfg.bar.scale_percent = value;
+                let factor = value as f32 / 100.;
+                assert!((reservation(&st) - STRIP * factor).abs() < 0.01);
+                let row = arranged(&st, &sh, &mut ctx);
+                let apps = row.iter().find(|x| x.0 == Island::Apps).unwrap().2;
+                assert!((apps.h - bar::H * factor).abs() < 0.01);
+                // The plates are as high as the bar, and reach the margins on both sides whatever its size.
+                let plates = plate_rects(&st, ctx, &row, |_| true);
+                assert!(plates.iter().all(|p| (p.1.h - bar::PILL_H * factor).abs() < 0.01 && p.1.y >= 0.0 && p.1.bottom() <= ctx.h));
+                assert!((plates[0].1.x - MARGIN).abs() < 0.01 && (plates[2].1.right() - (ctx.w - MARGIN)).abs() <= 2.0);
+                let panel = popover(&st, ctx, apps, None, (384., 440.));
+                assert_eq!((panel.w, panel.h), (384., 440.));
+            }
+        }
+    }
+    #[test]
+    fn maximising_affects_one_bar_but_never_the_panels_or_work_area() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920., 1080.);
+        assert_eq!(reservation(&st), STRIP);
+        st.cfg.bar.compact_maximized = true;
+        let reserved = reservation(&st);
+        assert!(reserved < STRIP);
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            st.compact.clear();
+            let original = islands(&st, &sh, &mut ctx);
+            st.compact.push(ctx.monitor);
+            assert_eq!(reservation(&st), reserved);
+            assert_eq!(bar_scale(&st, ctx.monitor + 1), 1.);
+            let row = islands(&st, &sh, &mut ctx);
+            let app = |items: &[(Island, Rect)]| items.iter().find(|i| i.0 == Island::Apps).unwrap().1;
+            assert!((app(&row).w - app(&original).w * COMPACT).abs() < 0.01);
+            assert!((app(&row).h - bar::H * COMPACT).abs() < 0.01);
+        }
+    }
+    #[test]
+    fn compact_size_is_relative_to_the_chosen_percentage() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(2560., 1440.);
+        st.cfg.bar.compact_maximized = true;
+        let height = reservation(&st);
+        for percent in 70..=150 {
+            st.cfg.bar.scale_percent = percent;
+            let k = percent as f32 / 100.;
+            st.compact.clear();
+            let reserved = reservation(&st);
+            assert!((reserved - height * k).abs() < 0.01);
+            st.compact.push(ctx.monitor);
+            assert_eq!(reservation(&st), reserved);
+            assert_eq!(bar_scale(&st, ctx.monitor + 1), k);
+            assert_eq!(bar_margin(&st, ctx.monitor), TIGHT_MARGIN * k);
+            let row = islands(&st, &sh, &mut ctx);
+            let apps = row.iter().find(|i| i.0 == Island::Apps).unwrap().1;
+            assert!((apps.h - bar::H * k * COMPACT).abs() < 0.01);
         }
     }
     #[test]
