@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::SearchCfg;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -612,7 +613,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::StartW | Field::StartH => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -622,6 +623,16 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::StartW | Field::StartH => {
+                // As large as it wants, up to the screen; a text that is no number is given up.
+                let room = self.start_room();
+                match (f, t.parse::<f32>()) {
+                    (Field::StartW, Ok(v)) if v.is_finite() => self.set(|c| c.search.start_w = SearchCfg::width_for(v, room.0)),
+                    (Field::StartH, Ok(v)) if v.is_finite() => self.set(|c| c.search.start_h = SearchCfg::height_for(v, room.1)),
+                    _ => {}
+                }
+                self.numbers(true);
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

@@ -36,7 +36,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (c.start_w.min(ctx.w), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+        return (c.start_w.max(800.0).min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
     // The box is the user's: width and height stand on their own, up to the whole screen.
     (c.start_w.min(ctx.w), c.start_h.min(ctx.h))

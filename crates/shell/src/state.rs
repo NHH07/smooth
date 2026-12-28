@@ -114,6 +114,9 @@ pub enum Field {
     Name,
     Font,
     Filter,
+    /// The width and the height of Start, as numbers.
+    StartW,
+    StartH,
     /// The search in what was copied.
     Clips,
 }

@@ -504,6 +504,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();
+    for (f, v) in [(Field::StartW, st.cfg.search.start_w), (Field::StartH, st.cfg.search.start_h)] {
+        st.drafts.insert(f, TextBox::new(&format!("{v:.0}")));
+    }
     let picture = match wall {
         Some(f) => os::image::load(f, if accent.is_some() { 4096 } else { 480 }).ok(),
         None => None,

@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Align, Bar, Island};
+use smooth_core::config::{Align, Bar, Island, SearchCfg};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{align_at, drop_index, move_item};
@@ -591,19 +591,19 @@ impl App {
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
             Slide::StartCols => self.set(|c| c.search.start_cols = (4.0 + 8.0 * v).round() as u32),
             Slide::StartW => {
-                let max = self.start_room().0.max(640.0);
-                self.set(|c| c.search.start_w = ((640.0 + (max - 640.0) * v) / 10.0).round() * 10.0);
+                let max = self.start_room().0.max(SearchCfg::MIN_W);
+                self.set(|c| c.search.start_w = SearchCfg::width_for(((SearchCfg::MIN_W + (max - SearchCfg::MIN_W) * v) / 10.0).round() * 10.0, max));
             }
             Slide::StartH => {
-                let max = self.start_room().1.max(640.0);
-                self.set(|c| c.search.start_h = ((640.0 + (max - 640.0) * v) / 10.0).round() * 10.0);
+                let max = self.start_room().1.max(SearchCfg::MIN_H);
+                self.set(|c| c.search.start_h = SearchCfg::height_for(((SearchCfg::MIN_H + (max - SearchCfg::MIN_H) * v) / 10.0).round() * 10.0, max));
             }
             Slide::StartIcon => self.set(|c| c.search.start_icon = (30.0 + 40.0 * v).round()),
             Slide::StartGap => self.set(|c| c.search.start_gap = (4.0 * v).round() * 10.0),
         }
     }
     /// The screen the Start panel would fill at most: its size in interface units.
-    fn start_room(&self) -> (f32, f32) {
+    pub fn start_room(&self) -> (f32, f32) {
         self.screens.iter().find(|s| s.m.id == self.st.monitor).or_else(|| self.screens.first()).map_or((1920.0, 1080.0), |s| (s.m.w as f32 / s.scale, s.m.h as f32 / s.scale))
     }
     fn slide_end(&mut self, s: &Slide) {

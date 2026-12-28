@@ -318,8 +318,8 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             let (room_w, room_h) = (l.ui.ctx.w, l.ui.ctx.h);
             knob(l, "Columns per row", cfg.search.start_cols as f32, 4.0, 12.0, "", Slide::StartCols);
-            knob(l, "Panel width", cfg.search.start_w, 640.0, room_w.max(640.0), "px", Slide::StartW);
-            knob(l, "Panel height", cfg.search.start_h, 640.0, room_h.max(640.0), "px", Slide::StartH);
+            knob_num(l, "Panel width", cfg.search.start_w, SearchCfg::MIN_W, room_w.max(SearchCfg::MIN_W), Slide::StartW, Field::StartW);
+            knob_num(l, "Panel height", cfg.search.start_h, SearchCfg::MIN_H, room_h.max(SearchCfg::MIN_H), Slide::StartH, Field::StartH);
             knob(l, "Icon size", cfg.search.start_icon, 30.0, 70.0, "px", Slide::StartIcon);
             knob(l, "Icon spacing", cfg.search.start_gap, 0.0, 40.0, "px", Slide::StartGap);
             l.button(
@@ -524,6 +524,19 @@ fn knob(l: &mut List, name: &'static str, f: f32, lo: f32, hi: f32, unit: &'stat
     l.ui.slider(slider, ((f - lo) / (hi - lo)).clamp(0.0, 1.0), None, tr(name), s);
     let label = if unit.is_empty() { format!("{f:.0}") } else { format!("{f:.0} {unit}") };
     l.ui.right(&label, rect(q.right() - 76.0, q.y, 76.0, q.h), 12.5, 400, color);
+}
+
+/// A slider with a number beside it that can be typed over: the same value, whichever is used. It stops at the screen.
+fn knob_num(l: &mut List, name: &'static str, f: f32, lo: f32, hi: f32, s: Slide, field: Field) {
+    let Some(q) = l.row(tr(name), "", 250.0) else { return };
+    let color = l.ui.c.dim;
+    let slider = rect(q.right() - 220.0, q.cy() - 14.0, 112.0, 28.0);
+    l.ui.slider(slider, ((f - lo) / (hi - lo)).clamp(0.0, 1.0), None, tr(name), s);
+    l.ui.field(rect(q.right() - 100.0, q.cy() - 15.0, 64.0, 30.0), field, "", None, 12.5);
+    if let Some(sp) = l.ui.out.spots.last_mut() {
+        sp.detail = tr(name).into();
+    }
+    l.ui.text("px", rect(q.right() - 30.0, q.y, 30.0, q.h), 12.5, 400, color);
 }
 
 fn accent(l: &mut List) {

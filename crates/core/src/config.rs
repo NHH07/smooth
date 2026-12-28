@@ -438,6 +438,18 @@ impl Default for WeatherCfg {
         Self { town: None, units: Units::Celsius }
     }
 }
+impl SearchCfg {
+    pub const MIN_W: f32 = 640.0;
+    pub const MIN_H: f32 = 480.0;
+    /// A width typed or slid to, kept between the least that holds the grid and the screen.
+    pub fn width_for(v: f32, room: f32) -> f32 {
+        v.round().clamp(Self::MIN_W, room.max(Self::MIN_W))
+    }
+    pub fn height_for(v: f32, room: f32) -> f32 {
+        v.round().clamp(Self::MIN_H, room.max(Self::MIN_H))
+    }
+}
+
 impl Default for SearchCfg {
     fn default() -> Self {
         Self { engine: Engine::Google, files: true, recent: true, all_apps: true, hidden_apps: vec![], start_cols: 6, start_w: 640.0, start_h: 640.0, start_icon: 40.0, start_gap: 0.0 }
@@ -555,8 +567,8 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.search.start_cols = self.search.start_cols.clamp(4, 12);
-        self.search.start_w = if self.search.start_w.is_finite() { self.search.start_w.clamp(640.0, 4096.0) } else { 640.0 };
-        self.search.start_h = if self.search.start_h.is_finite() { self.search.start_h.clamp(640.0, 4096.0) } else { 640.0 };
+        self.search.start_w = if self.search.start_w.is_finite() { self.search.start_w.clamp(SearchCfg::MIN_W, 4096.0) } else { 640.0 };
+        self.search.start_h = if self.search.start_h.is_finite() { self.search.start_h.clamp(SearchCfg::MIN_H, 4096.0) } else { 640.0 };
         self.search.start_icon = if self.search.start_icon.is_finite() { self.search.start_icon.clamp(30.0, 70.0) } else { 40.0 };
         self.search.start_gap = if self.search.start_gap.is_finite() { self.search.start_gap.clamp(0.0, 40.0) } else { 0.0 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
@@ -658,6 +670,16 @@ mod tests {
         assert_eq!(c.bar.align(Island::Disk), Align::Left, "its section is remembered");
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert_eq!(saved, c);
+    }
+    #[test]
+    fn start_size_typed_or_slid_stays_between_the_least_and_the_screen() {
+        assert_eq!(SearchCfg::height_for(900.0, 1080.0), 900.0);
+        assert_eq!(SearchCfg::height_for(5000.0, 1080.0), 1080.0, "never taller than the screen");
+        assert_eq!(SearchCfg::height_for(10.0, 1080.0), SearchCfg::MIN_H);
+        assert_eq!(SearchCfg::height_for(900.4, 300.0), SearchCfg::MIN_H, "a screen smaller than the least keeps the least");
+        assert_eq!(SearchCfg::width_for(2000.0, 1280.0), 1280.0);
+        let c = Config::parse("[search]\nstart_h = 100\nstart_w = 99999");
+        assert_eq!((c.search.start_h, c.search.start_w), (SearchCfg::MIN_H, 4096.0));
     }
     #[test]
     fn round_trip() {

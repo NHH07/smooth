@@ -1744,6 +1744,7 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.numbers(true);
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -2110,10 +2111,20 @@ impl App {
     // Settings and files.
 
     /// Change the settings and do whatever follows from the change.
+    /// The fields that hold numbers show what the settings say, unless someone is typing in one.
+    pub fn numbers(&mut self, force: bool) {
+        let c = &self.st.cfg.search;
+        for (f, v) in [(Field::StartW, c.start_w), (Field::StartH, c.start_h)] {
+            if force || self.st.field != Some(f) {
+                self.st.drafts.insert(f, TextBox::new(&format!("{v:.0}")));
+            }
+        }
+    }
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();
         f(&mut self.st.cfg);
         self.st.cfg.repair();
+        self.numbers(false);
         let now = self.st.cfg.clone();
         if was == now {
             return;
