@@ -35,6 +35,10 @@ impl Carrier {
         glass.rest(&visual.cast()?)?;
         Ok(Carrier { visual, gone: Cell::new(None) })
     }
+    /// Something else that travels with the glass: it goes where the carrier goes, at the same time.
+    pub fn hold(&self, v: &impl Interface) -> Result<()> {
+        self.visual.Children()?.InsertAtTop(&v.cast::<Visual>()?)
+    }
     /// Out of sight, at once.
     pub fn stow(&self) -> Result<()> {
         self.gone.set(Some(Instant::now()));

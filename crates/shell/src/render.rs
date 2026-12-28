@@ -316,7 +316,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
-            layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
+            layout::islands(&st, sh, &mut ctx).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
         } else {
             let s = views::size(&st, sh, ctx, &list[0]);
             vec![(list[0].clone(), rect(0.0, 0.0, s.0, s.1))]
@@ -404,10 +404,11 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 }
 
 /// One view the way the compositor would show it.
-pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
+pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, lead: bool) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
         let mut ui = Ui::new(p, st, ctx);
+        ui.lead = lead;
         views::draw(&mut ui, w);
         out = ui.out;
         if let Some((r, q)) = out.ring {
@@ -467,18 +468,23 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
         match list.first() {
             None => {
-                let all = layout::islands(st, sh, &mut ctx, None);
-                for (i, r) in all {
+                // One plate of glass for each section, and the islands on it without glass of their own.
+                let all = layout::arranged(st, sh, &mut ctx);
+                let plates = layout::plate_rects(st, ctx, &all, |_| true);
+                for (_, r) in &plates {
                     let r = r.offset(0.0, h - ctx.h);
-                    let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
-                    view(p, st, ctx, &what, r);
+                    glass(p, st, r, views::radius(&What::Island(Island::Pill), r.h));
+                }
+                for (i, _, r) in all {
+                    let r = r.offset(0.0, h - ctx.h);
+                    let lead = plates.iter().any(|(pl, _)| pl.on.iter().any(|o| o.0 == i && o.1));
+                    view(p, st, ctx, &What::Island(i), r, lead);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
                 glass(p, st, r, views::radius(x, r.h));
-                view(p, st, ctx, x, r);
+                view(p, st, ctx, x, r, false);
             }
         }
     })?;

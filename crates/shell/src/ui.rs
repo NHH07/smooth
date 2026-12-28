@@ -178,6 +178,8 @@ pub struct Ui<'a, 'p> {
     pub c: Palette,
     pub out: Out,
     pub ctx: Ctx,
+    /// A thin line stands at the left edge: another island of the same plate is next to it.
+    pub lead: bool,
 }
 
 /// What depends on the screen the view is on.
@@ -199,10 +201,14 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Ui { p, st, c: st.pal, out: Out::default(), ctx, lead: false }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
+    }
+    /// The thin vertical line of the app: between islands of a plate, between pinned and open apps, along the pages of the settings.
+    pub fn rule(&self, r: Rect) {
+        self.p.fill(rect(r.x, r.y, 1.0, r.h), 0.0, self.c.line);
     }
     pub fn text(&self, s: &str, r: Rect, size: f32, weight: u16, color: Color) {
         self.p.text(s, r, Self::style(size, weight, color, Align::Left));

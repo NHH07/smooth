@@ -21,6 +21,8 @@ const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
+/// How high the thin line between two islands of one plate is.
+pub const DIVIDER: f32 = 22.0;
 
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -68,6 +70,11 @@ pub fn pill_height(st: &State) -> f32 {
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
+    if ui.lead {
+        // Between it and the island before it, on the same plate of glass.
+        let a = ui.p.area();
+        ui.rule(rect(0.0, a.cy() - DIVIDER / 2.0, 1.0, DIVIDER));
+    }
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();

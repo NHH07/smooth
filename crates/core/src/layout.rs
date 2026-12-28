@@ -28,20 +28,25 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
-/// Lays out the left, middle and right sections. The middle is centred unless the others need the room.
-pub fn rows<K: Copy>(left: &[Item<K>], middle: &[Item<K>], right: &[Item<K>], width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
-    let wide = |v: &[Item<K>]| v.iter().map(|i| i.w + gap).sum::<f32>();
-    let from = margin + wide(left);
-    let to = (width - margin - wide(right) + if right.is_empty() { 0.0 } else { gap }).floor();
+/// The width of islands side by side, `inner` apart.
+pub fn span<K>(v: &[Item<K>], inner: f32) -> f32 {
+    v.iter().map(|i| i.w).sum::<f32>() + inner * v.len().saturating_sub(1) as f32
+}
+
+/// Lays out the left, middle and right sections. The islands of one section are `inner` apart (none, when they share a plate
+/// of glass), the sections `gap`. The middle is centred unless the others need the room.
+pub fn rows<K: Copy>(left: &[Item<K>], middle: &[Item<K>], right: &[Item<K>], width: f32, gap: f32, inner: f32, margin: f32) -> Vec<Placed<K>> {
+    let from = margin + span(left, inner) + if left.is_empty() { 0.0 } else { gap };
+    let to = (width - margin - span(right, inner)).floor();
     let mut out = Vec::with_capacity(left.len() + middle.len() + right.len());
     let mut put = |v: &[Item<K>], mut x: f32| {
         for i in v {
             out.push(Placed { kind: i.kind, x, w: i.w });
-            x += i.w + gap;
+            x += i.w + inner;
         }
     };
     put(left, margin);
-    let own = wide(middle) - gap;
+    let own = span(middle, inner);
     let last = if right.is_empty() { to } else { to - gap } - own;
     let centre = ((width - own) / 2.0).round();
     // With nothing on either side it stays centred, even when it is too wide.
@@ -51,6 +56,38 @@ pub fn rows<K: Copy>(left: &[Item<K>], middle: &[Item<K>], right: &[Item<K>], wi
     out
 }
 
+/// A plate of glass under the islands of one section, and what is on it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plate<K> {
+    pub align: Align,
+    pub x: f32,
+    pub w: f32,
+    /// Left to right: each island, and whether a thin line stands in front of it. It does for all but the first one that has width.
+    pub on: Vec<(K, bool)>,
+}
+
+/// The plates of a bar, from `(island, section, x, width)` of those that are there. A section is one plate, from the first
+/// island that has width to the end of the last; those without width are on it but take no room. No width at all, no plate.
+pub fn plates<K: Copy>(placed: impl IntoIterator<Item = (K, Align, f32, f32)>) -> Vec<Plate<K>> {
+    let mut all: Vec<_> = placed.into_iter().collect();
+    all.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let mut out = vec![];
+    for align in [Align::Left, Align::Middle, Align::Right] {
+        let mine: Vec<_> = all.iter().filter(|p| p.1 == align).collect();
+        let Some(first) = mine.iter().find(|p| p.3 > 0.0) else { continue };
+        let end = mine.iter().filter(|p| p.3 > 0.0).map(|p| p.2 + p.3).fold(f32::MIN, f32::max);
+        let mut led = false;
+        let on = mine
+            .iter()
+            .map(|p| {
+                let line = p.3 > 0.0 && std::mem::replace(&mut led, true);
+                (p.0, line)
+            })
+            .collect();
+        out.push(Plate { align, x: first.2, w: end - first.2, on });
+    }
+    out
+}
 /// What islands cover from left to right, given each as `(left, right)`. Those no further than `join` apart count as
 /// one, those without width not at all.
 pub fn covered(islands: impl IntoIterator<Item = (f32, f32)>, join: f32) -> Vec<(f32, f32)> {
@@ -66,13 +103,13 @@ pub fn covered(islands: impl IntoIterator<Item = (f32, f32)>, join: f32) -> Vec<
     all
 }
 
-/// Which row something dropped at `x` joins. The ends begin with whoever is dragged into the corner, and reach
-/// as far as what is in them.
+/// Which row something dropped at `x` joins. An end that is empty begins at the corner and reaches a seventh of the way, so that it
+/// can be hit without aiming. One that has islands reaches as far as they do.
 pub fn align_at(x: f32, width: f32, left_end: Option<f32>, right_start: Option<f32>) -> Align {
-    const CORNER: f32 = 64.0;
-    if x < left_end.unwrap_or(CORNER) {
+    let corner = (width / 7.0).max(64.0);
+    if x < left_end.unwrap_or(corner) {
         Align::Left
-    } else if x > right_start.unwrap_or(width - CORNER) {
+    } else if x > right_start.unwrap_or(width - corner) {
         Align::Right
     } else {
         Align::Middle
@@ -212,36 +249,71 @@ mod tests {
     #[test]
     fn side_sections_stay_at_the_edges() {
         let (l, m, r) = ([it('d', 100.0)], [it('p', 200.0), it('a', 300.0)], [it('t', 60.0), it('s', 140.0)]);
-        let p = rows(&l, &m, &r, 1920.0, 8.0, 8.0);
+        let p = rows(&l, &m, &r, 1920.0, 8.0, 8.0, 8.0);
         assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "dpats");
         assert_eq!((p[0].x, p[4].x + p[4].w), (8.0, 1912.0));
         assert_eq!(p[1].x - 0.0, 1920.0 - (p[2].x + p[2].w), "the middle stays centred");
         // The middle moves when there is too little room.
-        let p = rows(&l, &m, &r, 850.0, 8.0, 8.0);
+        let p = rows(&l, &m, &r, 850.0, 8.0, 8.0, 8.0);
         assert!(p.windows(2).all(|w| w[0].x + w[0].w + 8.0 <= w[1].x), "{p:?}");
-        assert_eq!(rows(&[], &m, &[], 1920.0, 8.0, 8.0), row(&m, 1920.0, 8.0));
+        assert_eq!(rows(&[], &m, &[], 1920.0, 8.0, 8.0, 8.0), row(&m, 1920.0, 8.0));
+    }
+    #[test]
+    fn islands_that_share_a_plate_touch() {
+        let (l, m, r) = ([it('d', 100.0), it('w', 60.0)], [it('a', 300.0)], [it('t', 60.0), it('c', 100.0), it('s', 140.0)]);
+        let p = rows(&l, &m, &r, 1920.0, 8.0, 0.0, 8.0);
+        assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "dwatcs");
+        assert_eq!((p[0].x, p[1].x), (8.0, 108.0));
+        assert_eq!((p[3].x + p[3].w, p[4].x + p[4].w, p[5].x + p[5].w), (p[4].x, p[5].x, 1912.0));
+        assert_eq!(p[2].x, 810.0, "the middle stays centred");
+        // The sections keep a gap between them when there is too little room.
+        let p = rows(&l, &m, &r, 900.0, 8.0, 0.0, 8.0);
+        assert_eq!((p[1].x + p[1].w + 8.0 <= p[2].x, p[2].x + p[2].w + 8.0 <= p[3].x), (true, true), "{p:?}");
+        assert_eq!(p[2].x + p[2].w + 8.0, p[3].x, "the middle moved over as far as it had to");
+        assert_eq!(span(&m, 0.0), 300.0);
+        assert_eq!(span(&r, 0.0), 300.0);
+        assert_eq!(span(&r, 8.0), 316.0);
+        assert_eq!(span::<char>(&[], 8.0), 0.0);
+    }
+    #[test]
+    fn a_plate_goes_under_a_section_and_lines_stand_between_islands() {
+        use Align::*;
+        let p = plates([('d', Left, 8.0, 100.0), ('w', Left, 108.0, 0.0), ('x', Left, 108.0, 60.0), ('a', Middle, 800.0, 300.0), ('s', Right, 1800.0, 112.0), ('t', Right, 1700.0, 100.0)]);
+        assert_eq!(p.len(), 3);
+        assert_eq!((p[0].align, p[0].x, p[0].w), (Left, 8.0, 160.0));
+        assert_eq!(p[0].on, [('d', false), ('w', false), ('x', true)], "an island without width has no line, and does not take the first place");
+        assert_eq!(p[1].on, [('a', false)]);
+        assert_eq!((p[2].x, p[2].w, p[2].on.clone()), (1700.0, 212.0, vec![('t', false), ('s', true)]));
+        // Where nothing has width there is no plate.
+        assert!(plates([('w', Left, 8.0, 0.0)]).is_empty());
+        assert!(plates::<char>([]).is_empty());
     }
     #[test]
     fn a_panel_only_moves_islands_it_overlaps() {
-        let p = rows(&[it('d', 100.0)], &[it('p', 200.0)], &[it('s', 140.0)], 1920.0, 8.0, 8.0);
+        let p = rows(&[it('d', 100.0)], &[it('p', 200.0)], &[it('s', 140.0)], 1920.0, 8.0, 8.0, 8.0);
         assert_eq!(grow(&p, 's', 400.0, 1.0, 1920.0, 8.0, 8.0)[..2], p[..2]);
         let g = grow(&p, 'd', 1000.0, 0.0, 1920.0, 8.0, 8.0);
         assert_eq!((g[0].x, g[1].x, g[2]), (8.0, 1016.0, p[2]));
     }
     #[test]
     fn the_room_between_sections_is_not_covered() {
-        let p = rows(&[it('d', 100.0)], &[it('p', 200.0), it('e', 0.0), it('a', 300.0)], &[it('s', 140.0)], 1920.0, 8.0, 8.0);
+        let p = rows(&[it('d', 100.0)], &[it('p', 200.0), it('e', 0.0), it('a', 300.0)], &[it('s', 140.0)], 1920.0, 8.0, 0.0, 8.0);
         let c = covered(p.iter().map(|p| (p.x, p.x + p.w)), 16.0);
         assert_eq!(c, [(8.0, 108.0), (p[1].x, p[3].x + 300.0), (1772.0, 1912.0)]);
         assert_eq!(covered([(10.0, 10.0)], 16.0), []);
     }
     #[test]
-    fn dropping_in_a_corner_selects_that_side() {
+    fn dropping_near_an_end_selects_that_side() {
+        // An empty end is a seventh of the screen wide, and never less than the corner.
         assert_eq!(align_at(30.0, 1920.0, None, None), Align::Left);
-        assert_eq!(align_at(100.0, 1920.0, None, None), Align::Middle);
+        assert_eq!(align_at(270.0, 1920.0, None, None), Align::Left);
+        assert_eq!(align_at(300.0, 1920.0, None, None), Align::Middle);
+        assert_eq!(align_at(100.0, 1920.0, Some(40.0), None), Align::Middle, "one that has islands reaches as far as they do");
         assert_eq!(align_at(100.0, 1920.0, Some(240.0), None), Align::Left);
         assert_eq!(align_at(1700.0, 1920.0, None, Some(1650.0)), Align::Right);
-        assert_eq!(align_at(1900.0, 1920.0, None, None), Align::Right);
+        assert_eq!(align_at(1700.0, 1920.0, None, None), Align::Right);
+        assert_eq!(align_at(70.0, 300.0, None, None), Align::Middle);
+        assert_eq!(align_at(60.0, 300.0, None, None), Align::Left, "never less than the corner");
     }
     #[test]
     fn overflow_keeps_room_for_more() {

@@ -255,6 +255,8 @@ pub struct Page {
     turned: bool,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
+    /// A line at its left edge, between it and the island next to it on the same plate.
+    pub lead: bool,
     pub out: Out,
 }
 
@@ -282,6 +284,7 @@ impl Page {
             gone: vec![],
             turned: false,
             held: None,
+            lead: false,
             out: Out::default(),
         })
     }
@@ -315,8 +318,10 @@ impl Page {
             }
         }
         let mut out = Out::default();
+        let lead = self.lead;
         self.chrome.paint(at.w, at.h, k, |p| {
             let mut ui = Ui::new(p, cx.st, cx.ctx);
+            ui.lead = lead;
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
@@ -787,6 +792,10 @@ pub struct Surface {
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
+    /// Content only, on a plate of glass of its own: no glass here, and no round corners to clip what is drawn.
+    bare: bool,
+    /// Which plate it is on, while it is on one.
+    pub plate: Option<smooth_core::config::Align>,
 }
 
 impl Surface {
@@ -798,13 +807,30 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, bare: false, plate: None };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
+        Shape { rect: px(r, cx.scale), radius: if self.bare { 0.0 } else { views::radius(&self.what, r.h) * cx.scale } }
+    }
+    /// Content only (or all of the glass again), and whether a line stands in front of it. A change paints it again and
+    /// reshapes the glass, because bare glass has square corners.
+    pub fn plated(&mut self, cx: &Cx, bare: bool, lead: bool) -> Result<()> {
+        if self.bare != bare {
+            self.bare = bare;
+            self.glass.bare(bare)?;
+            self.glass.move_to(self.shape(cx, self.rect), None)?;
+        }
+        if self.page.lead != lead {
+            self.page.lead = lead;
+            self.page.paint(cx, &self.glass, &self.what, self.rect, false)?;
+        }
+        Ok(())
+    }
+    pub fn is_bare(&self) -> bool {
+        self.bare
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
@@ -825,6 +851,7 @@ impl Surface {
             self.key = key;
             let ring = self.page.ring.as_ref().and_then(|f| f.at());
             let mut next = Page::new(cx, &self.glass)?;
+            next.lead = self.page.lead;
             // The selection frame crosses over from the old page.
             if let Some(at) = ring {
                 let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.st.pal.accent)?;
@@ -862,6 +889,7 @@ impl Surface {
             p.remove(&self.glass);
         }
         let mut next = Page::new(cx, &self.glass)?;
+        next.lead = self.page.lead;
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
             b.resume(cx, &self.what, old.scroll)?;

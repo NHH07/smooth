@@ -184,6 +184,15 @@ impl Glass {
         })
     }
 
+    /// Only the content: no blur, tint, rim or shadow, because a plate of glass under it has them. Its own pieces are hidden, not
+    /// taken away, so a new style does not bring them back.
+    pub fn bare(&self, on: bool) -> Result<()> {
+        for v in [&self.backdrop, &self.tint, &self.shadow] {
+            v.SetIsVisible(!on)?;
+        }
+        self.rim.SetIsVisible(!on)
+    }
+
     /// For glass that lies on other glass. The live backdrop only knows what is behind the window, so
     /// without this the text underneath would shine through. Call it before `style`.
     pub fn over(&self) -> Result<()> {
