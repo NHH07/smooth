@@ -352,6 +352,11 @@ impl Overlay {
             self.reserve(st, true);
         }
     }
+    /// Where the strip that is kept free begins, on the desktop, if there is one.
+    pub fn strip_line(&self, st: &State) -> Option<i32> {
+        let deep = (layout::reservation(st) * self.scale).round() as i32;
+        self.strip.as_ref().map(|_| if st.cfg.bar.edge == Edge::Top { self.m.y + deep } else { self.m.y + self.m.h - deep })
+    }
     /// The parts of the monitor the islands need, down to the edge: `left, top, right, bottom`. Where they rest, not
     /// where they are now, or a bar that had left would be in nobody's way and come straight back.
     pub fn areas(&self, st: &State) -> Vec<(i32, i32, i32, i32)> {

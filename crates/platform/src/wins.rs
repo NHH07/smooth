@@ -433,6 +433,19 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize)
     }
 }
+/// Does this edge of a window, its upper or its lower one, lie on a line of the desktop? One snapped to the side of the screen does.
+pub fn rests_on(h: isize, upper: bool, y: i32) -> bool {
+    frame(h).is_some_and(|q| ((if upper { q.top } else { q.bottom }) - y).abs() <= 2)
+}
+/// What is visible of a window, without the invisible edges that are there to be grabbed.
+fn frame(h: isize) -> Option<RECT> {
+    unsafe {
+        let w = hwnd(h);
+        let mut q = RECT::default();
+        let ok = DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() || GetWindowRect(w, &mut q).is_ok();
+        ok.then_some(q)
+    }
+}
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
     unsafe {
@@ -441,11 +454,7 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
         if IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
             return false;
         }
-        let mut q = RECT::default();
-        // Without the invisible edges that are there to be grabbed.
-        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() && GetWindowRect(w, &mut q).is_err() {
-            return false;
-        }
+        let Some(q) = frame(h) else { return false };
         q.left < r && q.right > l && q.top < b && q.bottom > t
     }
 }

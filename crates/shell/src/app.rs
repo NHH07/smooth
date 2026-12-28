@@ -1492,7 +1492,11 @@ impl App {
                 || self.shown.panel.as_ref().is_some_and(|p| p.monitor == s.m.id && !in_the_middle(&p.what))
                 || !matches!(self.grab, crate::input::Grab::None);
             let full = self.st.cfg.bar.compact_grows && full_size(self.grown == Some(s.m.id), pointed, used);
-            if compact_enabled && (fullscreen || self.st.wins.iter().any(|w| !w.minimized && w.monitor == s.m.id && wins::maximized_on(w.hwnd, s.m.id))) {
+            // A window snapped to a side ends at the same line as a maximised one, where only the small bar has room.
+            let line = s.strip_line(&self.st);
+            let upper = self.st.cfg.bar.edge == Edge::Top;
+            let beside = |w: &wins::Win| !w.minimized && w.monitor == s.m.id && (wins::maximized_on(w.hwnd, s.m.id) || line.is_some_and(|y| wins::rests_on(w.hwnd, upper, y)));
+            if compact_enabled && (fullscreen || self.st.wins.iter().any(beside)) {
                 if full {
                     grown = Some(s.m.id);
                 } else {
@@ -2154,7 +2158,6 @@ impl App {
 
     // Settings and files.
 
-    /// Change the settings and do whatever follows from the change.
     /// The fields that hold numbers show what the settings say, unless someone is typing in one.
     pub fn numbers(&mut self, force: bool) {
         let c = &self.st.cfg.search;
@@ -2164,6 +2167,7 @@ impl App {
             }
         }
     }
+    /// Change the settings and do whatever follows from the change.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();
         f(&mut self.st.cfg);
