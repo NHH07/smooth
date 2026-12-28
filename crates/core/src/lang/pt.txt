@@ -574,3 +574,4 @@ Move = Mover
 Hide from Start = Ocultar no Iniciar
 Hidden apps = Aplicações ocultas
 Hidden from Start = Oculto no Iniciar
+Magnification = Ampliação

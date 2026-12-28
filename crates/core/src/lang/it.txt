@@ -570,3 +570,4 @@ Move = Sposta
 Hide from Start = Nascondi da Start
 Hidden apps = App nascoste
 Hidden from Start = Nascosta da Start
+Magnification = Ingrandimento

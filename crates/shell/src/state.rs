@@ -129,6 +129,7 @@ pub enum Slide {
     Seek,
     Tint,
     BarScale,
+    Magnify,
     IconSize,
     StartCols,
     StartW,

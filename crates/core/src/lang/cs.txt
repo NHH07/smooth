@@ -571,3 +571,4 @@ Move = Přesunout
 Hide from Start = Skrýt v Startu
 Hidden apps = Skryté aplikace
 Hidden from Start = Skryto v Startu
+Magnification = Zvětšení

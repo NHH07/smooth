@@ -573,3 +573,4 @@ Move = 移動
 Hide from Start = 從開始面板隱藏
 Hidden apps = 已隱藏的應用程式
 Hidden from Start = 已從開始面板隱藏
+Magnification = 放大強度

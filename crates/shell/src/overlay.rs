@@ -156,6 +156,10 @@ pub struct Overlay {
     style: GlassStyle,
     wall: Option<Layer>,
     lens: Lens,
+    /// The pointer is over the apps, at this place of the page as it rests.
+    magnified: bool,
+    lens_x: f32,
+    wave: Option<layout::Wave>,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
     thumbs_for: Vec<(isize, Rect)>,
@@ -239,6 +243,9 @@ impl Overlay {
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
             wall: None,
             lens: Lens::new(gfx)?,
+            magnified: false,
+            lens_x: 0.0,
+            wave: None,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
             thumbs_for: vec![],
@@ -503,6 +510,8 @@ impl Overlay {
         if first {
             self.carry(st, motion, None, |a| plate_shows(&placed, self.side, a).then_some(true));
         }
+
+        self.ripple(st, motion, shown.held.is_some())?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
@@ -516,6 +525,7 @@ impl Overlay {
             }
         };
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
+        let rise = if apps.is_some() { layout::magnify_rise(st) * factor } else { 0.0 };
         let (saved_sheet, saved_pop) = (self.sheet_at, self.pop_at);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
@@ -532,7 +542,8 @@ impl Overlay {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
-                What::Tip(_) => layout::above(st, cx.ctx, p.from, None, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Tip(_) => layout::above(st, cx.ctx, p.from, None, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { rise + 14.0 } else { 9.0 }),
+                What::Windows(_) => layout::above(st, cx.ctx, p.from, None, s, (rise + 6.0).max(10.0)),
                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, plate_of(p), s),
                 _ => layout::above(st, cx.ctx, p.from, plate_of(p), s, 10.0),
             }
@@ -778,7 +789,18 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
+        for (i, s) in self.bar.iter().filter(|b| self.side.shows(b.0)) {
+            let mut r = s.rect;
+            if let (Island::Apps, Some(w)) = (i, self.wave.filter(|_| self.magnified)) {
+                // As far as the icons can go, wherever the pointer is.
+                let (left, right) = w.spread();
+                let up = layout::magnify_rise(st) * s.factor;
+                r = rect(r.x - left * s.factor, if st.cfg.bar.edge == Edge::Bottom { r.y - up } else { r.y }, r.w + (left + right) * s.factor, r.h + up);
+            }
+            let r = px(r, k);
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (if s.is_bare() { 0.0 } else { views::radius(&s.what, s.rect.h) * k }) as i32));
+        }
+        for s in [&self.pop, &self.sheet, &self.menu].into_iter().flatten() {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (if s.is_bare() { 0.0 } else { views::radius(&s.what, s.rect.h) * k }) as i32));
         }
@@ -852,6 +874,15 @@ impl Overlay {
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
+            if let (Slot::Bar(Island::Apps), Some(w)) = (s, self.wave.filter(|_| self.magnified)) {
+                // What shows there, not what rests there.
+                let at = w.rest((x - f.rect.x) / f.factor);
+                let up = layout::magnify_rise(st) * f.factor;
+                let deep = if st.cfg.bar.edge == Edge::Bottom { y >= f.rect.y - up } else { y <= f.rect.bottom() + up };
+                if deep && at >= 0.0 && at * f.factor < f.rect.w {
+                    return Some((s, f.page.hit(at, f.rect.h / f.factor / 2.0)));
+                }
+            }
             let below = || {
                 let What::Island(i) = f.what else { return None };
                 self.to_the_edge(st, i, f.rect).contains(x, y).then(|| ((x - f.rect.x).min(f.rect.w - 1.0), f.rect.h / 2.0))
@@ -862,26 +893,75 @@ impl Overlay {
     }
     pub fn spot(&self, s: Slot, p: Place) -> Option<(&Spot, Rect)> {
         let f = self.surface(s)?;
-        Some((f.page.spot(p)?, f.project(f.page.place(p)?)))
+        let mut r = f.page.place(p)?;
+        if let (Slot::Bar(Island::Apps), Some(w)) = (s, self.wave.filter(|_| self.magnified)) {
+            r.x += w.shift(r.cx(), self.lens_x);
+        }
+        Some((f.page.spot(p)?, f.project(r)))
     }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
 
-    /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
-    pub fn magnify(&self, x: Option<f32>, motion: Motion) {
-        let _ = match x {
-            Some(x) => {
-                let left = self.island(Island::Apps).map_or(0.0, |r| r.x);
-                self.lens.follow((x - left) * self.scale)
+    /// Tell the lens how the icons grow and make way here, and hang the glass to it: the plate of the apps gets wider, and what
+    /// shares it goes along.
+    fn ripple(&mut self, st: &State, motion: Motion, held: bool) -> Result<()> {
+        let on = st.cfg.bar.magnify && !motion.reduced && !held && !self.alone;
+        let apps = self.bar.iter().position(|b| b.0 == Island::Apps).filter(|_| on);
+        self.wave = apps.and_then(|n| {
+            let s = &self.bar[n].1;
+            let plate = self.plates.iter().position(|p| Some(p.align) == s.plate)?;
+            let rects: Vec<Rect> = self.plates.iter().map(|p| p.rect).collect();
+            Some(layout::wave(st, self.ctx, s.page.magnify_bounds()?, &rects, plate, s.factor))
+        });
+        let (Some(n), Some(w)) = (apps, self.wave) else {
+            self.plates.iter().map(|p| &p.glass).chain(self.bar.iter().map(|b| &b.1.glass)).try_for_each(|g| Lens::detach_glass(g.props()))?;
+            // The next move of the pointer starts it again.
+            if std::mem::take(&mut self.magnified) {
+                self.lens.strength(0.0, Duration::ZERO)?;
             }
-            None => Ok(()),
+            return Ok(());
+        };
+        let (at, k) = (self.bar[n].1.plate, self.scale * self.bar[n].1.factor);
+        self.lens.configure(w.min_c * k, w.max_c * k, w.dock.reach * k, w.dock.extra, w.dock.push * k, w.dock.lift * k)?;
+        for p in &self.plates {
+            if Some(p.align) == at {
+                self.lens.attach_glass(p.glass.props(), true, w.side)?;
+            } else {
+                Lens::detach_glass(p.glass.props())?;
+            }
         }
-        .and_then(|_| self.lens.strength(x.is_some() as u8 as f32, motion.popover()));
+        let left = self.bar[n].1.rect.x;
+        for (i, s) in &self.bar {
+            if s.plate != at {
+                Lens::detach_glass(s.glass.props())?;
+                continue;
+            }
+            // Before the apps, the apps themselves, after them.
+            let by = if *i == Island::Apps {
+                w.side
+            } else if s.rect.x < left {
+                w.side - 1.0
+            } else {
+                w.side + 1.0
+            };
+            self.lens.attach_glass(s.glass.props(), false, by)?;
+        }
+        Ok(())
     }
-    pub fn lens_to(&self, x: f32) {
-        let left = self.island(Island::Apps).map_or(0.0, |r| r.x);
-        let _ = self.lens.follow((x - left) * self.scale);
+    /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
+    pub fn magnify(&mut self, st: &State, x: Option<f32>, motion: Motion) {
+        let was = std::mem::replace(&mut self.magnified, x.is_some() && self.wave.is_some());
+        if let (Some(x), Some(w), Some(s)) = (x, self.wave, self.surface(Slot::Bar(Island::Apps))) {
+            let at = w.rest((x - s.rect.x) / s.factor);
+            let _ = self.lens.follow(at * s.factor * self.scale);
+            self.lens_x = at;
+        }
+        if was != self.magnified {
+            let time = if self.magnified { motion.popover() } else { motion.popover().mul_f32(1.15) };
+            let _ = self.lens.strength(self.magnified as u8 as f32, time);
+            self.mask(st);
+        }
     }
 
     pub fn levels(&self, v: &[f32; 5], time: Duration) {

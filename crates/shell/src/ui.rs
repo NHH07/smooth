@@ -141,6 +141,9 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    Glyph(char, Color),
+    /// A thin upright line, like `Ui::rule`.
+    Rule,
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -148,7 +151,8 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Mark, Drawn::Mark) | (Drawn::Rule, Drawn::Rule) => true,
+            (Drawn::Glyph(a, x), Drawn::Glyph(b, y)) => a == b && x == y,
             _ => false,
         }
     }
@@ -427,6 +431,8 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Glyph(g, col) => p.icon(*g, r, r.h * 0.62, *col),
+        Drawn::Rule => p.fill(r, 0.0, c.line),
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

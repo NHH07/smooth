@@ -140,6 +140,8 @@ impl App {
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
                         self.grab = Grab::App(key, h);
+                        // Everything back to where it rests, so that the places to drop it stay still.
+                        self.screens[n].magnify(&self.st, None, self.motion);
                         self.drag_app(n, x);
                     }
                     (Slot::Pop, Some(key)) | (Slot::Bar(Island::Pill), Some(key)) if far > APP_DRAG && matches!(self.panel(), Some(What::Start)) => {
@@ -256,7 +258,7 @@ impl App {
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         if hit == self.hover {
             if let (true, Some((x, _))) = (over_apps, at) {
-                self.screens[n].lens_to(x);
+                self.screens[n].magnify(&self.st, Some(x), self.motion);
             }
             return;
         }
@@ -269,7 +271,7 @@ impl App {
                     self.screens[k].lift(&self.st, i, false, self.motion);
                 }
                 if slot == Slot::Bar(Island::Apps) {
-                    self.screens[k].magnify(None, self.motion);
+                    self.screens[k].magnify(&self.st, None, self.motion);
                 }
             }
         }
@@ -279,7 +281,7 @@ impl App {
                 self.screens[n].lift(&self.st, i, true, self.motion);
             }
             if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
-                self.screens[n].magnify(at.map(|a| a.0), self.motion);
+                self.screens[n].magnify(&self.st, at.map(|a| a.0), self.motion);
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
@@ -589,6 +591,7 @@ impl App {
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::BarScale => self.set(|c| c.bar.scale_percent = Bar::percent_at(v)),
+            Slide::Magnify => self.set(|c| c.bar.magnify_strength = v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
             Slide::StartCols => self.set(|c| c.search.start_cols = (4.0 + 8.0 * v).round() as u32),
             Slide::StartW => {

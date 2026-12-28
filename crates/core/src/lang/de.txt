@@ -571,3 +571,4 @@ Move = Verschieben
 Hide from Start = In Start ausblenden
 Hidden apps = Ausgeblendte Apps
 Hidden from Start = In Start ausgeblendet
+Magnification = Vergrößerung

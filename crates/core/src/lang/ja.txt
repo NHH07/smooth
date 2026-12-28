@@ -573,3 +573,4 @@ Move = 移動
 Hide from Start = スタートから隠す
 Hidden apps = 非表示のアプリ
 Hidden from Start = スタートで非表示
+Magnification = 拡大率

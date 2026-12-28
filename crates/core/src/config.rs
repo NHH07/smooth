@@ -214,6 +214,8 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// Continuous magnification strength in `0.0..=1.0`.
+    pub magnify_strength: f32,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -293,6 +295,14 @@ impl Bar {
     }
     pub fn percent_at(value: f32) -> u16 {
         Self::MIN_PERCENT + (value.clamp(0., 1.) * Self::STEPS).round() as u16
+    }
+    /// Peak scale factor under the pointer (`1.15x` to `2.0x`).
+    pub fn magnify_factor(&self) -> f32 {
+        1.15 + 0.85 * self.magnify_strength.clamp(0.0, 1.0)
+    }
+    /// Cosine-bell wave half-width in logical pixels (`110` to `185` px).
+    pub fn magnify_reach(&self) -> f32 {
+        110.0 + 75.0 * self.magnify_strength.clamp(0.0, 1.0)
     }
 }
 
@@ -433,6 +443,7 @@ impl Default for Bar {
             compact_maximized: false,
             icon_size: 26.0,
             magnify: true,
+            magnify_strength: 0.45,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -591,6 +602,7 @@ impl Config {
         self.search.start_gap = if self.search.start_gap.is_finite() { self.search.start_gap.clamp(0.0, 40.0) } else { 0.0 };
         self.bar.scale_percent = self.bar.scale_percent.clamp(Bar::MIN_PERCENT, Bar::MAX_PERCENT);
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.bar.magnify_strength = if self.bar.magnify_strength.is_finite() { self.bar.magnify_strength.clamp(0.0, 1.0) } else { 0.45 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }

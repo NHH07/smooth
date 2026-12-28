@@ -571,3 +571,4 @@ Move = Áthelyezés
 Hide from Start = Elrejtés a Startból
 Hidden apps = Rejtett alkalmazások
 Hidden from Start = Elrejtve a Startban
+Magnification = Nagyítás

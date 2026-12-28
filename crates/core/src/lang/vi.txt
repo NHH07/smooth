@@ -574,3 +574,4 @@ Move = Di chuyển
 Hide from Start = Ẩn trong Start
 Hidden apps = Ứng dụng đã ẩn
 Hidden from Start = Đã ẩn trong Start
+Magnification = Độ phóng đại

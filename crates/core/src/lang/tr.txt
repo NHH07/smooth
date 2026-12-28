@@ -573,3 +573,4 @@ Move = Taşı
 Hide from Start = Başlat’ta gizle
 Hidden apps = Gizli uygulamalar
 Hidden from Start = Başlat’ta gizli
+Magnification = Büyütme

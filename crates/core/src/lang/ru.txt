@@ -570,3 +570,4 @@ Move = Переместить
 Hide from Start = Скрыть в «Пуске»
 Hidden apps = Скрытые приложения
 Hidden from Start = Скрыто в «Пуске»
+Magnification = Увеличение

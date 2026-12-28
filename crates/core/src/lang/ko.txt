@@ -572,3 +572,4 @@ Move = 이동
 Hide from Start = 시작에서 숨기기
 Hidden apps = 숨긴 앱
 Hidden from Start = 시작에서 숨김
+Magnification = 확대 강도

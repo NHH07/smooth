@@ -571,3 +571,4 @@ Move = Déplacer
 Hide from Start = Masquer dans Démarrer
 Hidden apps = Applications masquées
 Hidden from Start = Masqué dans Démarrer
+Magnification = Agrandissement

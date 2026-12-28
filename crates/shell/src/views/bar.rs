@@ -486,7 +486,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     for (k, t) in tasks[..n].iter().enumerate() {
         // Pinned apps stand in front; the open ones that are not pinned come after a thin line.
         if k > 0 && tasks[k - 1].pinned && !t.pinned {
-            f.add(APPS_RULE, |ui, r| ui.rule(rect(r.cx().floor(), r.cy() - DIVIDER / 2.0, 1.0, DIVIDER)));
+            // A sprite, because it makes way with the apps on both sides of it.
+            f.add(APPS_RULE, |ui, r| ui.out.sprites.push(Sprite { key: "rule:".into(), r: rect(r.cx().floor(), r.cy() - DIVIDER / 2.0, 1.0, DIVIDER), draw: Drawn::Rule, magnify: false }));
         }
         f.add(SLOT, |ui, r| {
             let name = st.app_name(&t.id);
@@ -527,7 +528,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     if n < tasks.len() {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
-            ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
+            ui.out.sprites.push(Sprite { key: "more:".into(), r: r.center(icon, icon), draw: Drawn::Glyph(g::MORE, if alert { c.warn } else { c.dim }), magnify: true });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }

@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Align, Edge, Island};
-use smooth_core::layout::{fit_apps, plates, rows, Item, Placed, Plate};
+use smooth_core::layout::{dock_bounds, dock_rest, dock_transform, fit_apps, plates, rows, DockWave, Item, Placed, Plate};
 use smooth_core::{rect, Rect};
 
 pub const GAP: f32 = 8.0;
@@ -15,6 +15,8 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// The thin line of a hidden bar, and what is between it and the edge.
 const LINE: f32 = 3.0;
 const LINE_GAP: f32 = 2.0;
+/// How far the largest icon rises, for each time its size is added to it.
+const LIFT: f32 = 5.0;
 
 const COMPACT: f32 = 0.8;
 const TIGHT_MARGIN: f32 = 4.;
@@ -150,9 +152,60 @@ pub fn anchor_x(ctx: Ctx, from: Rect, plate: Option<Rect>, w: f32) -> f32 {
     x.clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN))
 }
 
+/// How the icons of the apps grow around the pointer, in units of their page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wave {
+    /// The middle of the first and of the last of them.
+    pub min_c: f32,
+    pub max_c: f32,
+    /// Where the row gets wider: -1 to the left, 1 to the right, 0 to both sides.
+    pub side: f32,
+    pub dock: DockWave,
+}
+impl Wave {
+    /// The place at rest of what shows at `x`.
+    pub fn rest(&self, x: f32) -> f32 {
+        dock_rest(self.min_c, self.max_c, x, self.side, self.dock)
+    }
+    /// How far something that rests at `c` is moved, while the pointer is over the place `at`.
+    pub fn shift(&self, c: f32, at: f32) -> f32 {
+        let (ew, _) = dock_bounds(self.min_c, self.max_c, at, 1.0, self.dock);
+        dock_transform(c, self.min_c, self.max_c, at, 1.0, self.dock).1 + self.side * ew / 2.0
+    }
+    /// How much wider the row gets at most, to the left and to the right.
+    pub fn spread(&self) -> (f32, f32) {
+        let (ew, _) = dock_bounds(self.min_c, self.max_c, (self.min_c + self.max_c) / 2.0, 1.0, self.dock);
+        (ew * (1.0 - self.side) / 2.0, ew * (1.0 + self.side) / 2.0)
+    }
+}
+/// The wave for icons between `ends`, on the plate number `on` of `plates`, in a bar of size `factor`. The plate stays on the screen
+/// and off its neighbours; without room the icons grow over each other a little.
+pub fn wave(st: &State, ctx: Ctx, ends: (f32, f32), plates: &[Rect], on: usize, factor: f32) -> Wave {
+    let p = plates[on];
+    let left = plates.iter().filter(|r| r.w > 0.0 && r.right() <= p.x).map(|r| r.right() + GAP).fold(MARGIN, f32::max);
+    let right = plates.iter().filter(|r| r.w > 0.0 && r.x >= p.right()).map(|r| r.x - GAP).fold(ctx.w - MARGIN, f32::min);
+    let (left, right) = ((p.x - left).max(0.0) / factor, (right - p.right()).max(0.0) / factor);
+    // At the end of the bar it grows inwards.
+    let side = match (p.x <= MARGIN + 1.0, p.right() >= ctx.w - MARGIN - 2.0) {
+        (true, false) => 1.0,
+        (false, true) => -1.0,
+        _ => 0.0,
+    };
+    let room = if side == 0.0 { left.min(right) } else { left.max(right) / 2.0 };
+    let (reach, extra) = (st.cfg.bar.magnify_reach(), st.cfg.bar.magnify_factor() - 1.0);
+    let lift = if st.cfg.bar.edge == Edge::Bottom { -LIFT } else { LIFT };
+    Wave { min_c: ends.0, max_c: ends.1, side, dock: DockWave { reach, extra, push: (0.36 * reach).min(room / extra), lift } }
+}
+/// How far the icon under the pointer reaches beyond its island, in a bar of natural size.
+pub fn magnify_rise(st: &State) -> f32 {
+    let b = &st.cfg.bar;
+    let extra = if b.magnify { b.magnify_factor() - 1.0 } else { 0.0 };
+    ((b.icon_size + LIFT) * extra - (bar::H - b.icon_size) / 2.0).max(0.0)
+}
+
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, plate: Option<Rect>, size: (f32, f32)) -> Rect {
-    let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
+    let gap = if st.cfg.bar.magnify { (magnify_rise(st) * bar_scale(st, ctx.monitor) + 6.0).max(16.0) } else { 10.0 };
     let inset = bar_margin(st, ctx.monitor) + bar::pill_height(st) * bar_scale(st, ctx.monitor) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
@@ -288,6 +341,33 @@ mod tests {
                 assert_eq!((r.cx(), r.h), (plate.cx(), LINE));
                 assert!(r.x >= plate.x && r.right() <= plate.right() && r.y >= 0.0 && r.bottom() <= ctx.h);
                 assert_eq!(edge == Edge::Bottom, r.y > 540.0);
+            }
+        }
+    }
+    #[test]
+    fn icons_grow_without_pushing_the_bar_off_the_screen() {
+        let sh = shared();
+        for (w, align) in [(1920.0, Align::Middle), (1366.0, Align::Middle), (1920.0, Align::Left), (1920.0, Align::Right), (800.0, Align::Middle)] {
+            for strength in [0.0, 0.45, 1.0] {
+                let (mut ctx, mut st) = screen(w, 900.0);
+                st.cfg.bar.magnify_strength = strength;
+                st.cfg.bar.place(Island::Apps, Some(align));
+                let v = arranged(&st, &sh, &mut ctx);
+                let plates: Vec<Rect> = plate_rects(&st, ctx, &v, |_| true).into_iter().map(|p| p.1).collect();
+                let apps = v.iter().find(|i| i.0 == Island::Apps).unwrap().2;
+                let on = plates.iter().position(|p| p.contains(apps.cx(), apps.cy())).unwrap();
+                let wave = wave(&st, ctx, (26.0, 26.0 + 42.0 * 9.0), &plates, on, 1.0);
+                let (left, right) = wave.spread();
+                let grown = rect(plates[on].x - left, 0.0, plates[on].w + left + right, 10.0);
+                assert!(grown.x >= MARGIN - 0.1 && grown.right() <= w - MARGIN + 0.1, "{align:?} on {w}: {grown:?}");
+                for (n, p) in plates.iter().enumerate().filter(|p| p.0 != on) {
+                    assert!(if n < on { p.right() + GAP <= grown.x + 0.1 } else { grown.right() + GAP <= p.x + 0.1 }, "{align:?} on {w}");
+                }
+                // What is pointed at stays under the pointer.
+                for x in [30.0, 200.0, 390.0] {
+                    let at = wave.rest(x);
+                    assert!((at + wave.shift(at, at) - x).abs() < 0.05);
+                }
             }
         }
     }
