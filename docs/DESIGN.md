@@ -66,7 +66,8 @@ Three things move on layers of their own, so that they never have to know about 
   pointer is. A carrier that is called back halfway turns around where it is.
 - An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
   and hops.
-- The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
+- The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards. Icons that grow under the pointer have neither: growing
+  and giving way is their answer, and a light would stay where they are at rest.
 
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.

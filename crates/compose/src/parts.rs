@@ -335,14 +335,6 @@ impl Lens {
     pub fn attach_beside(&self, holder: &Visual, v: &Visual) -> Result<()> {
         v.StartAnimation(h!("Offset.X"), &self.expr(SHIFT, holder)?)
     }
-    /// The same for something in the middle of `c`, in pixels of the page.
-    pub fn attach_at(&self, v: &Visual, c: f32) -> Result<()> {
-        let e = v.Compositor()?.CreateExpressionAnimationWithExpression(&HSTRING::from(SHIFT.replace("(h.Offset.X + h.Size.X * 0.5)", "c")))?;
-        e.SetReferenceParameter(h!("i"), &self.input)?;
-        e.SetReferenceParameter(h!("d"), &self.derived)?;
-        e.SetScalarParameter(h!("c"), c)?;
-        v.StartAnimation(h!("Offset.X"), &e)
-    }
     fn expr(&self, text: &str, holder: &Visual) -> Result<ExpressionAnimation> {
         let e = holder.Compositor()?.CreateExpressionAnimationWithExpression(&HSTRING::from(text))?;
         e.SetReferenceParameter(h!("i"), &self.input)?;

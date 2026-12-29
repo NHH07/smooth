@@ -211,6 +211,11 @@ impl Body {
     }
 }
 
+/// Whether the picture of this place grows under the pointer.
+fn grows_in(sprites: &[Sprite], place: Rect) -> bool {
+    sprites.iter().any(|s| s.magnify && place.contains(s.r.cx(), s.r.cy()))
+}
+
 /// A sprite on screen. A picture has two parts: the outer one glides to its place and grows under
 /// the pointer, the picture inside gives way and hops.
 struct Live {
@@ -615,7 +620,7 @@ impl Page {
             f.squeeze(by, on)?;
         }
         let time = cx.motion.bloom();
-        let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
+        let Some(((x, y), (r, q))) = at.zip(self.lit(cx, p)).filter(|_| !time.is_zero()) else { return Ok(()) };
         let c = cx.st.pal.glow;
         let light = c.alpha((c.a * 3.2).min(0.5));
         // Above what is painted, below what moves.
@@ -645,6 +650,16 @@ impl Page {
             return b.out.spots.iter().rposition(|s| s.r.contains(bx, by)).map(Place::Body);
         }
         self.out.spots.iter().rposition(|s| s.r.contains(x, y)).map(Place::Chrome)
+    }
+    /// The light under the pointer, for a place that has one. A picture that grows under the pointer needs none: it leaves the place
+    /// it has at rest, and the light would stay behind, half covered.
+    fn lit(&self, cx: &Cx, p: Place) -> Option<(Rect, f32)> {
+        let s = self.spot(p)?;
+        let grows = matches!(p, Place::Chrome(_)) && cx.st.cfg.bar.magnify && !cx.motion.reduced;
+        if grows && grows_in(&self.out.sprites, s.r) {
+            return None;
+        }
+        Some((s.r, s.glow?))
     }
     pub fn spot(&self, p: Place) -> Option<&Spot> {
         match p {
@@ -694,7 +709,7 @@ impl Page {
 
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
-        let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
+        let glow = p.and_then(|p| self.lit(cx, p).map(|(r, q)| (p, r, q)));
         let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| {
@@ -713,10 +728,6 @@ impl Page {
                 let f = self.hover.as_ref().unwrap();
                 let r = px(r, k);
                 f.go(r, q * k, near(f, r), time)?;
-                if self.out.sprites.iter().any(|s| s.magnify) && cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                    // It goes along with the app it belongs to.
-                    cx.lens.attach_at(&f.visual.cast()?, r.cx())?;
-                }
                 done[0] = true;
             }
             Some((Place::Body(_), r, q)) => {
@@ -1001,6 +1012,13 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_picture_that_grows_has_no_light() {
+        let sprite = |x: f32, magnify| Sprite { key: "s".into(), r: rect(x, 10.0, 32.0, 32.0), draw: Drawn::Mark, magnify };
+        let place = rect(0.0, 10.0, 36.0, 32.0);
+        assert!(grows_in(&[sprite(2.0, true)], place));
+        assert!(!grows_in(&[sprite(2.0, false)], place) && !grows_in(&[sprite(46.0, true)], place) && !grows_in(&[], place));
+    }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
         for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
