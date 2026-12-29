@@ -230,14 +230,14 @@ pub fn newest_codex<T>(files: &[(i64, T)], signed_in: Option<i64>, read: impl Fn
     }
     best
 }
-/// The history the Claude app keeps of the limits of the plan. It does not say when they start over, so a limit counts as over once all
-/// of its time has gone by since.
+/// The history the Claude app keeps of the limits of the plan. It does not say when they start over, and
+/// at times nothing is added for days. A number says nothing any more once a fifth of the time of its limit has gone by: better none than a wrong one.
 pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
     let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
     let win = |k: &str, length: i64| {
         let used = num(last, &[k])?.clamp(0.0, 100.0) as f32;
-        Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length })
+        (now - seen < length / 5).then(|| Window { label: String::new(), used, resets_at: 0, length })
     };
     let windows: Vec<_> = [win("fh", 5 * 3600), win("sd", 7 * DAY)].into_iter().flatten().collect();
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
@@ -363,7 +363,8 @@ mod tests {
         let p = claude_app(APP, 101_000).unwrap();
         assert_eq!((p.id.as_str(), p.seen), ("claude", 101_000));
         assert_eq!(p.windows, [win(12.0, 0, 18000), win(28.0, 0, 7 * DAY)]);
-        assert_eq!((used(101_000 + 17_999), used(101_000 + 18_000), used(101_000 + 7 * DAY)), (vec![12.0, 28.0], vec![0.0, 28.0], vec![0.0, 0.0]));
+        assert_eq!((used(101_000 + 3599), used(101_000 + 3600)), (vec![12.0, 28.0], vec![28.0]));
+        assert_eq!(claude_app(APP, 101_000 + 3 * DAY), None, "it would claim that nothing is used");
         for bad in ["", "[]", "{}", r#"{"samples":[]}"#, r#"{"samples":[{"t":1,"u":{}}]}"#, r#"{"samples":[{"t":"x","u":{"fh":1}}]}"#] {
             assert_eq!(claude_app(bad, 0), None, "{bad}");
         }

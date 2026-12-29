@@ -528,7 +528,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, ask: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, claude: true, codex: true, ask: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -802,8 +802,8 @@ mod tests {
         assert_eq!(Config::parse("not toml ["), Config::default());
     }
     #[test]
-    fn no_program_is_asked_unless_somebody_wants_it() {
-        assert!(!Config::parse("[ai]\ncodex = false\n").ai.ask && Config::parse("[ai]\nask = true\n").ai.ask);
+    fn claude_code_is_asked_unless_somebody_does_not_want_it() {
+        assert!(Config::parse("[ai]\ncodex = false\n").ai.ask && !Config::parse("[ai]\nask = false\n").ai.ask);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {
