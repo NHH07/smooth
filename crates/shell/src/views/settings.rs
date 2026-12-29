@@ -386,7 +386,16 @@ fn rows(l: &mut List, p: Page) {
             if st.notes_denied {
                 l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
-            l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            // Without the pill there would be nothing in their place.
+            if cfg.alerts.in_pill {
+                l.toggle(tr("Hide the banners of Windows"), tr("They are in the pill and the home panel, and come back when Smooth ends"), cfg.alerts.hide_banners, |c| c.alerts.hide_banners ^= true);
+                if st.apps.iter().any(|a| a.name == "Zalo") {
+                    l.toggle("Zalo", tr("Its pop-up gives way to the pill, which only counts messages"), cfg.alerts.zalo, |c| c.alerts.zalo ^= true);
+                }
+            }
+            if !cfg.alerts.in_pill || !cfg.alerts.hide_banners {
+                l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            }
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));

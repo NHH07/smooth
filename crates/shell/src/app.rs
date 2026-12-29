@@ -129,6 +129,7 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
+    zalo: Option<os::zalo::Watch>,
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
@@ -211,6 +212,12 @@ pub struct App {
     /// The player whose sound moves the bars.
     listening: Option<String>,
     used: (String, i64),
+    /// Notifications are being read, so nothing is lost without the banners of Windows.
+    reading: bool,
+    banners_off: bool,
+    /// Messages in Zalo since the user was last there.
+    pub zalo: usize,
+    zalo_was: Option<notify::Note>,
     /// The last notification shown, and when.
     said: (String, Instant),
     /// How many times in a row the screens could not be set up.
@@ -245,6 +252,13 @@ pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
 
+/// What Zalo is called in the list of notifications, where it does not come from Windows.
+const ZALO: &str = "com.vng.zalo";
+pub const ZALO_ID: u32 = u32::MAX;
+fn zalo_text(n: usize) -> String {
+    smooth_core::i18n::plural(n as u64, "new message", "new messages")
+}
+
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
@@ -274,6 +288,7 @@ impl App {
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
+            zalo: None,
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
@@ -321,6 +336,10 @@ impl App {
             visible: true,
             listening: None,
             used: (String::new(), util::now()),
+            reading: false,
+            banners_off: false,
+            zalo: 0,
+            zalo_was: None,
             said: (String::new(), Instant::now()),
             failed: 0,
             tray_click: None,
@@ -352,6 +371,7 @@ impl App {
         a.take_over();
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
+        a.instead_of_banners();
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
@@ -1004,10 +1024,14 @@ impl App {
                 self.dirty |= topic::PRIVACY;
             }
             Msg::Notes(e) => self.notes(e),
+            Msg::Zalo => self.zalo_message(),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
+                if self.zalo > 0 && os::zalo::in_front() {
+                    self.zalo_read();
+                }
                 if self.game {
                     self.after(Tick::Windows, 40);
                 }
@@ -1302,12 +1326,12 @@ impl App {
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
         if self.build().is_ok() {
-            if self.failed >= GIVE_BACK {
+            if std::mem::take(&mut self.failed) >= GIVE_BACK {
                 self.take_over();
+                self.instead_of_banners();
             } else {
                 self.reserve();
             }
-            self.failed = 0;
         } else {
             self.after(Tick::Display, 2000);
             self.failed += 1;
@@ -1315,6 +1339,7 @@ impl App {
                 // Nothing to show, so nobody should have to do without the real one.
                 keys::stop();
                 tray::stop();
+                self.instead_of_banners();
                 taskbar::give_back(Duration::ZERO);
             }
         }
@@ -1877,10 +1902,19 @@ impl App {
             return;
         }
         match e {
-            notify::Event::Denied => self.st.notes_denied = true,
+            notify::Event::Denied => {
+                (self.st.notes_denied, self.reading) = (true, false);
+                self.instead_of_banners();
+            }
             notify::Event::All(v, new) => {
+                let first = !std::mem::replace(&mut self.reading, true);
                 self.st.notes_denied = false;
                 self.st.notes = v;
+                self.zalo_note();
+                if first || !new.is_empty() {
+                    // Somebody may have spoken for the first time.
+                    self.instead_of_banners();
+                }
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 let own = self.st.face.clone();
@@ -1890,6 +1924,56 @@ impl App {
                     self.toast(n);
                 }
             }
+        }
+        self.dirty |= topic::NOTES;
+    }
+    /// What the pill tells about, neither Windows nor Zalo has to show as well. Not when the pill cannot.
+    fn instead_of_banners(&mut self) {
+        let a = &self.st.cfg.alerts;
+        let on = !self.run.trial && !self.run.hands_off && a.in_pill && self.failed < GIVE_BACK;
+        if on && a.hide_banners && self.reading {
+            os::banners::hide(self.st.notes.iter().map(|n| n.aumid.as_str()).filter(|id| *id != ZALO));
+            self.banners_off = true;
+        } else if std::mem::take(&mut self.banners_off) {
+            os::banners::restore();
+        }
+        if on && a.zalo {
+            if self.to.zalo.is_none() {
+                self.to.zalo = os::zalo::start(self.link.post(|()| Msg::Zalo));
+            }
+        } else {
+            self.to.zalo = None;
+        }
+    }
+    fn zalo_message(&mut self) {
+        if self.to.zalo.is_none() {
+            return;
+        }
+        self.zalo += 1;
+        self.zalo_note();
+        self.dirty |= topic::NOTES;
+        if let Some(n) = self.st.notes.iter().find(|n| n.aumid == ZALO).cloned() {
+            self.toast(n);
+        }
+    }
+    /// Zalo in the list of notifications: one line, however many messages there are.
+    fn zalo_note(&mut self) {
+        let was = self.st.notes.iter().position(|n| n.aumid == ZALO).map(|i| self.st.notes.remove(i));
+        if self.zalo == 0 {
+            return;
+        }
+        let at = was.or_else(|| self.zalo_was.clone()).filter(|w| w.body == zalo_text(self.zalo)).map_or_else(util::now, |w| w.at);
+        let note = notify::Note { id: ZALO_ID, app: "Zalo".into(), aumid: ZALO.into(), title: "Zalo".into(), body: zalo_text(self.zalo), at, face: None, link: None };
+        self.zalo_was = Some(note.clone());
+        let place = self.st.notes.iter().position(|n| n.at <= at).unwrap_or(self.st.notes.len());
+        self.st.notes.insert(place, note);
+    }
+    /// The user is there, or does not want to hear of it.
+    pub fn zalo_read(&mut self) {
+        self.zalo = 0;
+        self.zalo_note();
+        if self.st.toast.as_ref().is_some_and(|t| t.note.aumid == ZALO) {
+            self.st.toast = None;
         }
         self.dirty |= topic::NOTES;
     }
@@ -2229,6 +2313,11 @@ impl App {
             self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
             self.st.notes.clear();
             self.st.notes_denied = false;
+            self.reading = false;
+            self.zalo_note();
+        }
+        if was.alerts != now.alerts || was.home.notifications != now.home.notifications {
+            self.instead_of_banners();
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
@@ -2295,6 +2384,7 @@ impl App {
         tray::stop();
         self.screens.clear();
         if !self.run.trial {
+            os::banners::restore();
             taskbar::give_back(Duration::from_secs(2));
         }
     }

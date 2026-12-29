@@ -23,6 +23,7 @@
 @add_seconds = s, seg, segundo, segundos
 @add_timer = timer, temporizador, cronômetro
 window|windows = janela|janelas
+new message|new messages = nova mensagem|novas mensagens
 agent waits for you|agents wait for you = agente espera por você|agentes esperam por você
 agent at work|agents at work = agente trabalhando|agentes trabalhando
 item|items = item|itens
@@ -351,6 +352,9 @@ Show in the pill = Mostrar na pílula
 For how long = Por quanto tempo
 Offer login codes = Oferecer códigos de login
 A code from a message is one click from the clipboard = O código de uma mensagem vai para a área de transferência com um clique
+Hide the banners of Windows = Ocultar os avisos do Windows
+They are in the pill and the home panel, and come back when Smooth ends = Eles ficam na pílula e no painel inicial e voltam quando o Smooth termina
+Its pop-up gives way to the pill, which only counts messages = O pop-up dele dá lugar à pílula, que só conta as mensagens
 Windows shows its own banners too = O Windows também mostra os próprios avisos
 You can switch them off there = Você pode desativá-los lá
 Taken over from Windows = Assumidos do Windows

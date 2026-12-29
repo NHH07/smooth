@@ -19,6 +19,7 @@
 @add_seconds = с, сек, секунда, секунды, секунд
 @add_timer = таймер
 window|windows = окно|окна|окон
+new message|new messages = новое сообщение|новых сообщения|новых сообщений
 agent waits for you|agents wait for you = агент ждёт вас|агента ждут вас|агентов ждут вас
 agent at work|agents at work = агент работает|агента работают|агентов работают
 item|items = элемент|элемента|элементов
@@ -347,6 +348,9 @@ Show in the pill = Показывать в капсуле
 For how long = Длительность показа
 Offer login codes = Предлагать коды входа
 A code from a message is one click from the clipboard = Код из сообщения можно скопировать одним нажатием
+Hide the banners of Windows = Скрывать уведомления Windows
+They are in the pill and the home panel, and come back when Smooth ends = Они видны в капсуле и на главной панели и вернутся, когда Smooth завершится
+Its pop-up gives way to the pill, which only counts messages = Вместо его окна капсула показывает только число сообщений
 Windows shows its own banners too = Windows тоже показывает свои уведомления
 You can switch them off there = Их можно отключить в настройках Windows
 Taken over from Windows = Вместо действий Windows

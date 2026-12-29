@@ -197,10 +197,12 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             now.retain(|n| !gone.contains(&n.id));
             now.sort_by_key(|n| std::cmp::Reverse(n.at));
             let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
+            // Whoever waits hears of the first look also when there is nothing.
+            let first = seen.is_none();
             // What was there before we started is not news.
             let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
             seen = Some(ids);
-            if now != last {
+            if first || now != last {
                 last = now.clone();
                 post(Event::All(now, new));
             }

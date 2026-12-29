@@ -230,6 +230,7 @@ impl App {
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
+                self.zalo_read();
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
             }
@@ -490,7 +491,9 @@ impl App {
         }
     }
     fn dismiss(&mut self, id: u32) {
-        if id != 0 {
+        if id == crate::app::ZALO_ID {
+            self.zalo_read();
+        } else if id != 0 {
             self.to.notes(notify::Cmd::Remove(id));
             self.st.notes.retain(|n| n.id != id);
         }

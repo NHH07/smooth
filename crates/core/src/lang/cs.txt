@@ -20,6 +20,7 @@
 @add_seconds = s, sek, sekunda, sekundy, sekund
 @add_timer = časovač, casovac, minutka
 window|windows = okno|okna|oken
+new message|new messages = nová zpráva|nové zprávy|nových zpráv
 agent waits for you|agents wait for you = agent na tebe čeká|agenti na tebe čekají|agentů na tebe čeká
 agent at work|agents at work = agent pracuje|agenti pracují|agentů pracuje
 item|items = položka|položky|položek
@@ -348,6 +349,9 @@ Show in the pill = Zobrazovat v pilulce
 For how long = Jak dlouho
 Offer login codes = Nabízet přihlašovací kódy
 A code from a message is one click from the clipboard = Kód ze zprávy zkopírujete jedním kliknutím
+Hide the banners of Windows = Skrýt bannery Windows
+They are in the pill and the home panel, and come back when Smooth ends = Jsou v pilulce a v domovském panelu a vrátí se, až Smooth skončí
+Its pop-up gives way to the pill, which only counts messages = Jeho okénko ustoupí pilulce, která zprávy jen počítá
 Windows shows its own banners too = Windows zobrazuje i vlastní bannery
 You can switch them off there = Můžete je tam vypnout
 Taken over from Windows = Převzato z Windows

@@ -21,6 +21,7 @@
 @add_seconds = 초
 @add_timer = 타이머
 window|windows = 창 {}개
+new message|new messages = 새 메시지
 agent waits for you|agents wait for you = 에이전트 {}개가 기다리는 중
 agent at work|agents at work = 에이전트 {}개 작업 중
 item|items = 항목 {}개
@@ -349,6 +350,9 @@ Show in the pill = 캡슐에 표시
 For how long = 표시 시간
 Offer login codes = 로그인 코드 제안
 A code from a message is one click from the clipboard = 메시지의 코드를 한 번 클릭해 클립보드에 복사할 수 있습니다.
+Hide the banners of Windows = Windows 배너 숨기기
+They are in the pill and the home panel, and come back when Smooth ends = 캡슐과 홈 패널에 표시되며, Smooth가 끝나면 다시 나타납니다
+Its pop-up gives way to the pill, which only counts messages = 팝업 대신 캡슐이 메시지 수만 보여 줍니다
 Windows shows its own banners too = Windows도 자체 알림 배너를 표시합니다.
 You can switch them off there = Windows 설정에서 끌 수 있습니다.
 Taken over from Windows = Windows 대신 사용하는 키

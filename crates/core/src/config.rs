@@ -357,6 +357,10 @@ pub struct SearchCfg {
 pub struct Alerts {
     pub do_not_disturb: bool,
     pub in_pill: bool,
+    /// What the pill shows, Windows does not show a second time. The banners come back when we are gone.
+    pub hide_banners: bool,
+    /// The window Zalo shows for a message gives way to the pill, which only counts.
+    pub zalo: bool,
     pub codes: bool,
     pub seconds: u32,
     pub agents: Agents,
@@ -506,7 +510,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, hide_banners: true, zalo: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {

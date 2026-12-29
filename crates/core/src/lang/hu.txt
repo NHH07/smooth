@@ -20,6 +20,7 @@
 @add_seconds = mp, másodperc
 @add_timer = időzítő
 window|windows = ablak
+new message|new messages = új üzenet
 agent waits for you|agents wait for you = ügynök vár rád
 agent at work|agents at work = ügynök dolgozik
 item|items = elem
@@ -348,6 +349,9 @@ Show in the pill = Megjelenítés a pirulában
 For how long = Mennyi ideig
 Offer login codes = Bejelentkezési kódok felajánlása
 A code from a message is one click from the clipboard = Egy üzenetben kapott kód egy kattintásra van a vágólaptól
+Hide the banners of Windows = A Windows értesítéseinek elrejtése
+They are in the pill and the home panel, and come back when Smooth ends = A pirulában és a kezdőpanelen vannak, és visszatérnek, amikor a Smooth leáll
+Its pop-up gives way to the pill, which only counts messages = Az ablaka helyett a pirula csak számolja az üzeneteket
 Windows shows its own banners too = A Windows a saját értesítéseit is mutatja
 You can switch them off there = Ott kikapcsolhatod őket
 Taken over from Windows = Átvéve a Windows-tól

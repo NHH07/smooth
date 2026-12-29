@@ -23,6 +23,7 @@
 @add_seconds = s, giây
 @add_timer = hẹn giờ, đếm ngược
 window|windows = cửa sổ
+new message|new messages = tin nhắn mới
 agent waits for you|agents wait for you = tác nhân đang chờ bạn
 agent at work|agents at work = tác nhân đang làm việc
 item|items = mục
@@ -351,6 +352,9 @@ Show in the pill = Hiện ở nút trung tâm
 For how long = Trong bao lâu
 Offer login codes = Đề xuất mã đăng nhập
 A code from a message is one click from the clipboard = Nhấp một lần để sao chép mã từ tin nhắn vào bảng tạm
+Hide the banners of Windows = Ẩn thông báo nổi của Windows
+They are in the pill and the home panel, and come back when Smooth ends = Thông báo hiện ở nút trung tâm và bảng chính, rồi trở lại như cũ khi Smooth tắt
+Its pop-up gives way to the pill, which only counts messages = Cửa sổ báo tin của Zalo nhường chỗ cho nút trung tâm, chỉ đếm số tin
 Windows shows its own banners too = Windows cũng hiện thông báo của riêng nó
 You can switch them off there = Bạn có thể tắt chúng tại đó
 Taken over from Windows = Thay cho Windows

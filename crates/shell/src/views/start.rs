@@ -303,7 +303,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.cfg.bar.start_pins = Some(["a", "b", "c", "d", "e", "f"].map(String::from).to_vec());
         let app = |name: &str| smooth_platform::apps::App { id: name.into(), name: name.into(), ..Default::default() };
-        st.apps = ["7-Zip", "a", "Audacity", "Zalo"].map(app).to_vec().into();
+        st.apps = ["7-Zip", "a", "Audacity", "Zalo"].map(app).to_vec();
         st
     }
     fn drag(st: &mut State, id: &str, to: Option<usize>) {

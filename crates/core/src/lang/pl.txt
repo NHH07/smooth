@@ -19,6 +19,7 @@
 @add_seconds = sek, sekund, sekunda, sekundę, sekundy
 @add_timer = minutnik
 window|windows = okno|okna|okien
+new message|new messages = nowa wiadomość|nowe wiadomości|nowych wiadomości
 agent waits for you|agents wait for you = agent czeka na Ciebie|agenci czekają na Ciebie|agentów czeka na Ciebie
 agent at work|agents at work = agent pracuje|agenci pracują|agentów pracuje
 item|items = rzecz|rzeczy|rzeczy
@@ -347,6 +348,9 @@ Show in the pill = Pokazuj w pigułce
 For how long = Jak długo
 Offer login codes = Podsuwaj kody logowania
 A code from a message is one click from the clipboard = Kod z wiadomości skopiujesz jednym kliknięciem
+Hide the banners of Windows = Ukryj banery Windows
+They are in the pill and the home panel, and come back when Smooth ends = Są w pigułce i w panelu głównym, a wracają, gdy Smooth się zakończy
+Its pop-up gives way to the pill, which only counts messages = Jego okienko ustępuje pigułce, która tylko liczy wiadomości
 Windows shows its own banners too = Windows pokazuje też własne banery
 You can switch them off there = Możesz je tam wyłączyć
 Taken over from Windows = Przejęte od Windows

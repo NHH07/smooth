@@ -180,6 +180,7 @@ reaches it), whether the pointer called it back, whether something of it is open
 - The islands are one row in the middle of the screen, on one plate of glass, until the user puts some at an end. A pill that comes out alone takes the middle itself, and slides to its place in the row
   if the rest of the bar follows.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
+- With the layout locked, which it is until the user unlocks it, islands and Start do not move when they are dragged.
 - A window is only in the way when it is the one in front on that monitor (`wins::in_the_way`). What lies behind it does not count, and a small
   window pinned above the others does not stand for the one in front.
 - If wanted, one thin line stays in the middle of the edge, and the window with it. It goes for anything that is full screen, and turns
@@ -232,6 +233,14 @@ The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is o
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
 titles and states, never for messages. `core/agents.rs` decides what they mean, by the rules T3 Code applies itself. A database this does not
 understand is the same as none.
+
+The pill takes the place of the banners of Windows (`platform/banners.rs`). For every program that has one, `ShowBanner` is set to 0; its notifications still
+come to the list, which is read. What was there is in `banners.json` before anything changes, and it is put back when Smooth ends, by the guard if
+it ends badly, and at the next start at the latest. Banners about safety and alarms are left alone, and so is every program whose banner the user
+switched on or off.
+
+Zalo does not use the notifications of Windows. It shows a small window of its own in the corner, which is hidden (`platform/zalo.rs`) and counted. The
+window is known by its program, style, size and place; what is in it is never read. It is left alone while there may be a call.
 
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. That there is one shows in the size and

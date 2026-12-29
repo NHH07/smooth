@@ -22,6 +22,7 @@
 @add_seconds = sn, saniye
 @add_timer = zamanlayıcı, zamanlayici, sayaç
 window|windows = pencere
+new message|new messages = yeni mesaj
 agent waits for you|agents wait for you = ajan seni bekliyor
 agent at work|agents at work = ajan çalışıyor
 item|items = öğe
@@ -350,6 +351,9 @@ Show in the pill = Kapsülde göster
 For how long = Gösterim süresi
 Offer login codes = Giriş kodlarını öner
 A code from a message is one click from the clipboard = Mesajdaki kodu tek tıkla panoya kopyalayabilirsiniz
+Hide the banners of Windows = Windows bildirim başlıklarını gizle
+They are in the pill and the home panel, and come back when Smooth ends = Kapsülde ve ana panelde gösterilir, Smooth kapanınca geri gelir
+Its pop-up gives way to the pill, which only counts messages = Açılır penceresinin yerini yalnızca mesajları sayan kapsül alır
 Windows shows its own banners too = Windows da bildirim gösteriyor
 You can switch them off there = Windows bildirimlerini oradan kapatabilirsiniz
 Taken over from Windows = Windows’tan devralınanlar

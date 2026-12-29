@@ -1,5 +1,6 @@
 //! Everything the shell decides without asking Windows. All of it is unit-tested.
 pub mod agents;
+pub mod banners;
 pub mod bubble;
 pub mod calc;
 pub mod codes;
@@ -21,6 +22,7 @@ pub mod tasks;
 pub mod toast;
 pub mod tray_menu;
 pub mod usage;
+pub mod zalo;
 
 pub use smooth_shapes::{color, geom, rect, Rect};
 

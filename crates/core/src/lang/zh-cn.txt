@@ -22,6 +22,7 @@
 @add_seconds = 秒, 秒钟
 @add_timer = 计时, 倒计时, 计时器, 定时
 window|windows = {} 个窗口
+new message|new messages = 条新消息
 agent waits for you|agents wait for you = {} 个智能体等待你处理
 agent at work|agents at work = {} 个智能体工作中
 item|items = {} 项
@@ -350,6 +351,9 @@ Show in the pill = 在胶囊中显示
 For how long = 显示时长
 Offer login codes = 提取登录验证码
 A code from a message is one click from the clipboard = 点击即可复制消息中的验证码
+Hide the banners of Windows = 隐藏 Windows 横幅
+They are in the pill and the home panel, and come back when Smooth ends = 它们显示在胶囊和主页面板中，Smooth 退出后恢复
+Its pop-up gives way to the pill, which only counts messages = 它的弹窗由胶囊代替，胶囊只显示消息数
 Windows shows its own banners too = Windows 也会显示通知横幅
 You can switch them off there = 可在系统设置中关闭
 Taken over from Windows = 由 Smooth 接管

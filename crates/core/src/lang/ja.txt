@@ -22,6 +22,7 @@
 @add_seconds = 秒, 秒間
 @add_timer = タイマー
 window|windows = {} 個のウィンドウ
+new message|new messages = 件の新着メッセージ
 agent waits for you|agents wait for you = {} 件のエージェントが待っています
 agent at work|agents at work = {} 件のエージェントが作業中
 item|items = {} 件
@@ -350,6 +351,9 @@ Show in the pill = ピルに表示する
 For how long = 表示時間
 Offer login codes = ログインコードを提示する
 A code from a message is one click from the clipboard = メッセージ内のコードをワンクリックでコピーできます
+Hide the banners of Windows = Windows のバナーを隠す
+They are in the pill and the home panel, and come back when Smooth ends = ピルとホームパネルに表示され、Smooth が終了すると元に戻ります
+Its pop-up gives way to the pill, which only counts messages = ポップアップの代わりに、ピルが件数だけを示します
 Windows shows its own banners too = Windowsのバナーも表示されます
 You can switch them off there = Windowsの設定でオフにできます
 Taken over from Windows = Windowsから引き継ぐ操作
