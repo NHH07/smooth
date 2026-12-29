@@ -548,12 +548,13 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until), self.st.rest.ends()];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        // What went silent and left the pill is still listened to, or it could not come back.
+        let dance = self.visible && !self.game && playing && !self.motion.reduced && (self.st.rest.ends().is_some() || self.screens.iter().any(|s| s.has_wave()));
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
             self.listening = player.clone();
@@ -977,6 +978,7 @@ impl App {
                     }
                     None => st.cover = None,
                 }
+                st.rest.player(t.as_ref().map(|t| (t.app.as_str(), t.playing)), Instant::now());
                 st.track = t;
                 self.dirty |= topic::MEDIA;
             }
@@ -985,6 +987,9 @@ impl App {
                 let Some(v) = active_levels(self.listening.is_some(), playing, v) else { return };
                 st.levels = v;
                 let flat = v == [0.0; os::audio::BANDS];
+                if st.rest.sound(flat, Instant::now()) {
+                    self.dirty |= topic::MEDIA;
+                }
                 for s in self.screens.iter().filter(|s| flat || s.has_wave()) {
                     s.levels(&v, Duration::from_millis(60));
                 }

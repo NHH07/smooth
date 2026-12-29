@@ -234,6 +234,9 @@ database of 1.2 GB), because T3 Code replaces the file when it tidies up, and on
 titles and states, never for messages. `core/agents.rs` decides what they mean, by the rules T3 Code applies itself. A database this does not
 understand is the same as none.
 
+A song or video leaves the pill 10 seconds after it was paused, or after 20 seconds of silence (`core/rest.rs`), and stays in the home panel. It comes
+back as soon as it is heard again.
+
 The pill takes the place of the banners of Windows (`platform/banners.rs`). For every program that has one, `ShowBanner` is set to 0; its notifications still
 come to the list, which is read. What was there is in `banners.json` before anything changes, and it is put back when Smooth ends, by the guard if
 it ends badly, and at the next start at the latest. Banners about safety and alarms are left alone, and so is every program whose banner the user

@@ -390,6 +390,8 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    /// How long the pill goes on about it.
+    pub rest: smooth_core::rest::Rest,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -507,6 +509,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            rest: Default::default(),
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -622,6 +625,7 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+        let track = self.track.as_ref().filter(|_| !self.rest.over(now));
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
@@ -633,13 +637,13 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if track.is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if track.is_some() {
             Pill::Media
         } else {
             Pill::Idle
@@ -724,6 +728,35 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn a_paused_video_leaves_the_pill_but_not_the_home_panel() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let track = |playing| os::media::Track {
+            app: "Chrome".into(),
+            title: "Facebook".into(),
+            artist: String::new(),
+            cover: None,
+            playing,
+            position: 0.0,
+            duration: 0.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        };
+        let now = Instant::now();
+        st.track = Some(track(false));
+        st.rest.player(Some(("Chrome", false)), now);
+        assert_eq!(st.pill(), Pill::Media);
+        st.rest = Default::default();
+        st.rest.player(Some(("Chrome", false)), now - std::time::Duration::from_secs(11));
+        assert_eq!(st.pill(), Pill::Idle);
+        assert!(st.track.is_some());
+        st.track = Some(track(true));
+        st.rest.player(Some(("Chrome", true)), now);
+        assert_eq!(st.pill(), Pill::Media);
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {
