@@ -259,18 +259,18 @@ impl Bar {
             }
         }
     }
-    /// The layout of this build, for a fresh install and for settings written before the bar had sections. On the left the pill and the
-    /// weather, in the middle the apps, on the right whatever else is on, then the limits, the programs in the background, the date and,
-    /// at the edge, the quick settings. Islands that are not on the bar stay off it.
+    /// The layout of this build, for a fresh install and for settings written before the bar had sections: one bar in the middle. It
+    /// begins with the pill and the weather, then come the apps, whatever else is on, the limits, the programs in the background, the
+    /// date and the quick settings. Islands that are not on the bar stay off it, and the ends of the screen are for the user to fill.
     pub fn arrange_default(&mut self) {
         use Island::*;
         let on = |i: Island| self.order.contains(&i);
         let named = [Pill, Weather, Apps, Ai, Tray, Clock, Quick, ShowDesktop];
         let others: Vec<Island> = self.order.iter().copied().filter(|i| !named.contains(i)).collect();
-        let left: Vec<Island> = [Pill, Weather].into_iter().filter(|i| on(*i)).collect();
-        let right: Vec<Island> = others.iter().copied().chain([Ai, Tray, Clock, Quick, ShowDesktop].into_iter().filter(|i| on(*i))).collect();
-        let order: Vec<Island> = left.iter().copied().chain([Apps].into_iter().filter(|i| on(*i))).chain(right.iter().copied()).collect();
-        (self.order, self.left, self.right) = (order, left, right);
+        let before = [Pill, Weather, Apps].into_iter().filter(|i| on(*i));
+        let after = [Ai, Tray, Clock, Quick, ShowDesktop].into_iter().filter(|i| on(*i));
+        let order = before.chain(others).chain(after).collect();
+        (self.order, self.left, self.right) = (order, vec![], vec![]);
     }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
@@ -645,15 +645,13 @@ mod tests {
         let old = "[bar]\norder = ['pill', 'apps', 'tray', 'status', 'ai']\ntray_pins = ['app:chat:1', 'guid:0000']\nedge = 'top'\nmagnify = false\n";
         let c = Config::parse(old);
         assert_eq!(c.bar.order, [Pill, Weather, Apps, Ai, Tray, Clock, Quick]);
-        assert_eq!((c.bar.left.as_slice(), c.bar.right.as_slice()), ([Pill, Weather].as_slice(), [Ai, Tray, Clock, Quick].as_slice()));
-        assert_eq!(c.bar.align(Apps), Align::Middle);
+        assert!(c.bar.order.iter().all(|i| c.bar.align(*i) == Align::Middle), "one bar");
         // Nothing else of the old settings is lost, and an island that was off stays off.
         assert_eq!((c.bar.edge, c.bar.magnify, c.bar.tray_pins.len()), (Edge::Top, false, 2));
         assert!(!c.bar.order.contains(&Disk) && !c.bar.order.contains(&Github));
-        // Islands that were on go inside the right section, in front of the limits.
+        // Islands that were on go after the apps, in front of the limits.
         let c = Config::parse("[bar]\norder = ['wallpaper', 'cpu', 'status', 'pill', 'apps', 'ai', 'show-desktop']");
-        assert_eq!(c.bar.right, [Wallpaper, Cpu, Ai, Clock, Quick, ShowDesktop]);
-        assert_eq!(c.bar.left, [Pill, Weather]);
+        assert_eq!(c.bar.order, [Pill, Weather, Apps, Wallpaper, Cpu, Ai, Clock, Quick, ShowDesktop]);
         // The result is what is saved, and read again it is the same and is not arranged once more.
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
@@ -674,8 +672,7 @@ mod tests {
     fn a_new_install_has_the_layout_of_this_build() {
         use Island::*;
         let c = Config::default();
-        assert_eq!(c.bar.left, [Pill, Weather]);
-        assert_eq!(c.bar.right, [Disk, Memory, Cpu, Ai, Clock, Quick]);
+        assert!(c.bar.left.is_empty() && c.bar.right.is_empty());
         assert_eq!(c.bar.order, [Pill, Weather, Apps, Disk, Memory, Cpu, Ai, Clock, Quick]);
         assert_eq!(Config::parse(""), c);
         let mut again = c.bar.clone();

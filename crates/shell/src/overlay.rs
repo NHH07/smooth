@@ -137,7 +137,7 @@ struct Plate {
     factor: f32,
 }
 
-/// How long the thin lines of a hidden bar take to come and go.
+/// How long the thin line of a hidden bar takes to come and go.
 const LINE_FADE: Duration = Duration::from_millis(200);
 
 pub struct Overlay {
@@ -167,10 +167,10 @@ pub struct Overlay {
     thumbs_for: Vec<(isize, Rect)>,
     strip: Option<Strip>,
     strip_at: Option<Instant>,
-    /// The thin lines that stay at the edge while the bar is hidden, one for each section.
-    lines: Vec<(Align, Frame)>,
+    /// The thin line that stays at the edge while the bar is hidden.
+    line: Option<Frame>,
     /// What they are painted for: whether an app wants to be looked at.
-    lines_warn: bool,
+    line_warn: bool,
     pub bar: Vec<(Island, Surface)>,
     /// The plates of glass under the islands of each section, each with what takes it and its islands over the edge and back.
     plates: Vec<Plate>,
@@ -254,8 +254,8 @@ impl Overlay {
             thumbs_for: vec![],
             strip: None,
             strip_at: None,
-            lines: vec![],
-            lines_warn: false,
+            line: None,
+            line_warn: false,
             bar: vec![],
             plates: vec![],
             leaving_plates: vec![],
@@ -324,7 +324,7 @@ impl Overlay {
             p.glass.style(&self.style, &st.pal)?;
         }
         self.target = None;
-        for (_, f) in self.lines.drain(..) {
+        if let Some(f) = self.line.take() {
             self.bars.Children()?.Remove(&f.visual)?;
         }
         self.trace(st)
@@ -489,9 +489,6 @@ impl Overlay {
                         s.glass.lift(0.0, motion.feedback())?;
                     }
                     move_into(&s.glass.root, &home)?;
-                    if *i == Island::Apps {
-                        s.page.turn(&s.page_cx(&cx), panel.as_ref().is_some_and(|p| p.what == What::Start))?;
-                    }
                     self.bar.push((*i, s));
                 }
                 None => {
@@ -596,16 +593,20 @@ impl Overlay {
         self.trace(st)
     }
 
-    /// A hidden bar leaves thin lines where it was, if that is wanted and nothing is full screen here.
-    fn leaves_lines(&self, st: &State) -> bool {
+    /// Where the plate of a section is, if it has one.
+    pub fn section(&self, align: Align) -> Option<Rect> {
+        self.plates.iter().find(|p| p.align == align).map(|p| p.rect)
+    }
+    /// A hidden bar leaves a thin line at the edge, if that is wanted and nothing is full screen here.
+    fn leaves_line(&self, st: &State) -> bool {
         st.cfg.bar.line && st.cfg.bar.hide != Hide::Never && !self.kept_off
     }
-    /// The window goes a while after everything in it has left, or stays for the lines.
+    /// The window goes a while after everything in it has left, or stays for the line.
     fn linger(&mut self, st: &State, time: Duration) {
         if self.side != Side::Gone {
             return;
         }
-        if self.leaves_lines(st) {
+        if self.leaves_line(st) {
             self.hide_at = None;
             if self.asleep {
                 self.wake();
@@ -614,41 +615,35 @@ impl Overlay {
             self.hide_at = Some(Instant::now() + time);
         }
     }
-    /// Draw those lines, as wide as the sections, or take them away.
+    /// Draw that line, or take it away.
     fn trace(&mut self, st: &State) -> Result<()> {
-        let on = self.side != Side::Here && self.leaves_lines(st);
+        let on = self.side != Side::Here && self.leaves_line(st);
         // An app that wants to be looked at cannot say so on a bar that is away.
         let warn = on && st.tasks_on(self.ctx.monitor).iter().any(|t| st.alert(t));
         let color = if warn { st.pal.warn } else { st.pal.accent };
-        let mut wide = vec![];
         if on {
             // Where the whole bar rests, also while only its pill is out.
             let mut ctx = self.ctx;
-            let placed = layout::arranged(st, &self.gfx.shared, &mut ctx);
-            wide.extend(layout::plate_rects(st, ctx, &placed, |_| true).into_iter().filter(|p| p.1.w > 0.0).map(|(p, r)| (p.align, layout::thin_line(st, ctx, r))));
+            let apps = layout::arranged(st, &self.gfx.shared, &mut ctx).iter().find(|i| i.0 == Island::Apps).map_or(0.0, |i| i.2.w);
+            let r = px(layout::thin_line(st, ctx, apps), self.scale);
+            if self.line.is_none() {
+                let f = Frame::new(&self.gfx, (self.m.w as f32, self.m.h as f32), 0.0, color)?;
+                self.bars.Children()?.InsertAtBottom(&f.visual)?;
+                self.line = Some(f);
+            }
+            if let Some(f) = &self.line {
+                f.go(r, r.h / 2.0, None, LINE_FADE)?;
+            }
         }
-        for (a, r) in &wide {
-            let r = px(*r, self.scale);
-            let f = match self.lines.iter().position(|l| l.0 == *a) {
-                Some(n) => &self.lines[n].1,
-                None => {
-                    let f = Frame::new(&self.gfx, (self.m.w as f32, self.m.h as f32), 0.0, color)?;
-                    self.bars.Children()?.InsertAtBottom(&f.visual)?;
-                    self.lines.push((*a, f));
-                    &self.lines.last().unwrap().1
-                }
-            };
-            f.go(r, r.h / 2.0, None, LINE_FADE)?;
-        }
-        for (a, f) in &self.lines {
-            if !wide.iter().any(|w| w.0 == *a) {
+        if let Some(f) = &self.line {
+            if !on {
                 f.hide(LINE_FADE)?;
             }
-            if warn != self.lines_warn {
+            if warn != self.line_warn {
                 f.color(&self.gfx, color)?;
             }
         }
-        self.lines_warn = warn;
+        self.line_warn = warn;
         Ok(())
     }
 

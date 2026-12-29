@@ -104,12 +104,13 @@ pub fn covered(islands: impl IntoIterator<Item = (f32, f32)>, join: f32) -> Vec<
 }
 
 /// Which row something dropped at `x` joins. An end that is empty begins at the corner and reaches a seventh of the way, so that it
-/// can be hit without aiming. One that has islands reaches as far as they do.
-pub fn align_at(x: f32, width: f32, left_end: Option<f32>, right_start: Option<f32>) -> Align {
+/// can be hit without aiming, but not into the row in the middle, which may be long. One that has islands reaches as far as they do.
+pub fn align_at(x: f32, width: f32, left_end: Option<f32>, right_start: Option<f32>, middle: Option<(f32, f32)>) -> Align {
     let corner = (width / 7.0).max(64.0);
-    if x < left_end.unwrap_or(corner) {
+    let (from, to) = middle.unwrap_or((width, 0.0));
+    if x < left_end.unwrap_or(corner.min(from)) {
         Align::Left
-    } else if x > right_start.unwrap_or(width - corner) {
+    } else if x > right_start.unwrap_or((width - corner).max(to)) {
         Align::Right
     } else {
         Align::Middle
@@ -375,15 +376,19 @@ mod tests {
     #[test]
     fn dropping_near_an_end_selects_that_side() {
         // An empty end is a seventh of the screen wide, and never less than the corner.
-        assert_eq!(align_at(30.0, 1920.0, None, None), Align::Left);
-        assert_eq!(align_at(270.0, 1920.0, None, None), Align::Left);
-        assert_eq!(align_at(300.0, 1920.0, None, None), Align::Middle);
-        assert_eq!(align_at(100.0, 1920.0, Some(40.0), None), Align::Middle, "one that has islands reaches as far as they do");
-        assert_eq!(align_at(100.0, 1920.0, Some(240.0), None), Align::Left);
-        assert_eq!(align_at(1700.0, 1920.0, None, Some(1650.0)), Align::Right);
-        assert_eq!(align_at(1700.0, 1920.0, None, None), Align::Right);
-        assert_eq!(align_at(70.0, 300.0, None, None), Align::Middle);
-        assert_eq!(align_at(60.0, 300.0, None, None), Align::Left, "never less than the corner");
+        assert_eq!(align_at(30.0, 1920.0, None, None, None), Align::Left);
+        assert_eq!(align_at(270.0, 1920.0, None, None, None), Align::Left);
+        assert_eq!(align_at(300.0, 1920.0, None, None, None), Align::Middle);
+        assert_eq!(align_at(100.0, 1920.0, Some(40.0), None, None), Align::Middle, "one that has islands reaches as far as they do");
+        assert_eq!(align_at(100.0, 1920.0, Some(240.0), None, None), Align::Left);
+        assert_eq!(align_at(1700.0, 1920.0, None, Some(1650.0), None), Align::Right);
+        assert_eq!(align_at(1700.0, 1920.0, None, None, None), Align::Right);
+        assert_eq!(align_at(70.0, 300.0, None, None, None), Align::Middle);
+        assert_eq!(align_at(60.0, 300.0, None, None, None), Align::Left, "never less than the corner");
+        // A long row in the middle can be sorted up to its ends.
+        let long = Some((100.0, 1820.0));
+        assert_eq!([110.0, 1810.0].map(|x| align_at(x, 1920.0, None, None, long)), [Align::Middle; 2]);
+        assert_eq!([90.0, 1830.0].map(|x| align_at(x, 1920.0, None, None, long)), [Align::Left, Align::Right]);
     }
     #[test]
     fn overflow_keeps_room_for_more() {

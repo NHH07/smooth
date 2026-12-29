@@ -2,7 +2,7 @@
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
-use smooth_core::color::{Color, Palette};
+use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -433,12 +433,12 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Glyph(g, col) => p.icon(*g, r, r.h * 0.62, *col),
         Drawn::Rule => p.fill(r, 0.0, c.line),
-        // Four drops around a point.
+        // The logo of Windows: four panes in its own blue, lighter towards the upper left.
         Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
+            let (pane, gap) = (r.h * 0.42, (r.h * 0.05).max(1.0));
+            for (x, y, blue) in [(0.0, 0.0, 0x6fd3ff), (1.0, 0.0, 0x3cb4f5), (0.0, 1.0, 0x3cb4f5), (1.0, 1.0, 0x1490df)] {
+                let at = |n: f32| -pane - gap / 2.0 + n * (pane + gap);
+                p.fill(rect(r.cx() + at(x), r.cy() + at(y), pane, pane), r.h * 0.03, rgb(blue));
             }
         }
     }

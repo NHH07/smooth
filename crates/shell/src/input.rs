@@ -677,7 +677,8 @@ impl App {
         let others = |k: Align| s.bar.iter().filter(move |b| b.0 != i && bar.align(b.0) == k).map(|b| (b.0, b.1.rect));
         let left = others(Align::Left).map(|o| o.1.right()).reduce(f32::max);
         let right = others(Align::Right).map(|o| o.1.x).reduce(f32::min);
-        let to = align_at(x, s.ctx.w, left, right);
+        let middle = s.section(Align::Middle).map(|r| (r.x, r.right()));
+        let to = align_at(x, s.ctx.w, left, right, middle);
         // The first island of that row to the right of the pointer comes after it.
         let next = others(to).filter(|o| o.1.cx() > x).min_by(|a, b| a.1.x.total_cmp(&b.1.x)).map(|o| o.0);
         let moved = bar.align(i) != to;

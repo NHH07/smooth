@@ -15,6 +15,8 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// The thin line of a hidden bar, and what is between it and the edge.
 const LINE: f32 = 3.0;
 const LINE_GAP: f32 = 2.0;
+const LINE_MIN: f32 = 120.0;
+const LINE_MAX: f32 = 480.0;
 /// How far the largest icon rises, for each time its size is added to it.
 const LIFT: f32 = 5.0;
 
@@ -81,8 +83,10 @@ fn row_layout(st: &State, sh: &Shared, ctx: &mut Ctx, margin: f32, side: f32) ->
     }
     let of = |k: Align| items.iter().filter(|i| st.cfg.bar.align(i.kind) == k).copied().collect::<Vec<_>>();
     let (left, mut middle, mut right) = (of(Align::Left), of(Align::Middle), of(Align::Right));
-    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
-    right.extend(middle.pop_if(|i| i.kind == Island::ShowDesktop));
+    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own, if there is a section there.
+    if !right.is_empty() {
+        right.extend(middle.pop_if(|i| i.kind == Island::ShowDesktop));
+    }
     let sections = [(Align::Left, &left), (Align::Middle, &middle), (Align::Right, &right)];
     let placed = rows(&left, &middle, &right, ctx.w, GAP, 0.0, side);
     let section = |i: Island| sections.iter().find(|s| s.1.iter().any(|x| x.kind == i)).map_or(Align::Middle, |s| s.0);
@@ -133,19 +137,21 @@ pub fn plate_rects(st: &State, ctx: Ctx, placed: &[(Island, Align, Rect)], shown
         .collect()
 }
 
-/// What stays of a plate of glass at the edge while the bar is hidden.
-pub fn thin_line(st: &State, ctx: Ctx, plate: Rect) -> Rect {
-    let w = (plate.w - bar::PILL_H).max(LINE * 4.0);
+/// What stays of the bar while it is hidden: one line in the middle of the edge, as far as the apps reach.
+pub fn thin_line(st: &State, ctx: Ctx, apps: f32) -> Rect {
+    let w = (apps - bar::PILL_H).clamp(LINE_MIN, LINE_MAX);
     let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - LINE_GAP - LINE } else { LINE_GAP };
-    rect(plate.cx() - w / 2.0, y, w, LINE)
+    rect((ctx.w - w) / 2.0, y, w, LINE)
 }
 
 /// Where a panel goes sideways: over its section when it belongs to an island, so that a plate of glass and what opens from it
-/// are one thing. A plate that reaches the edge of the screen is the one the panel's edge is lined up with; any other has it in the middle.
+/// are one thing. A plate that reaches the edge of the screen is the one the panel's edge is lined up with; a small one has it in the
+/// middle; on a wide one it is over the island itself, within the ends of the plate.
 pub fn anchor_x(ctx: Ctx, from: Rect, plate: Option<Rect>, w: f32) -> f32 {
     let x = match plate {
         Some(p) if p.x <= MARGIN + 1.0 => p.x,
         Some(p) if p.right() >= ctx.w - MARGIN - 1.0 => p.right() - w,
+        Some(p) if p.w > w => (from.cx() - w / 2.0).clamp(p.x, p.right() - w),
         Some(p) => p.cx() - w / 2.0,
         None => from.cx() - w / 2.0,
     };
@@ -243,6 +249,12 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
+    /// Islands at both ends of the screen too, as a user may put them.
+    fn sections(st: &mut State) {
+        let bar = &mut st.cfg.bar;
+        bar.left = vec![Island::Pill, Island::Weather];
+        bar.right = bar.order.iter().copied().filter(|i| !matches!(i, Island::Pill | Island::Weather | Island::Apps)).collect();
+    }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
@@ -300,6 +312,11 @@ mod tests {
             for edge in [Edge::Bottom, Edge::Top] {
                 let (mut ctx, mut st) = screen(w, h);
                 st.cfg.bar.edge = edge;
+                let one = arranged(&st, &sh, &mut ctx);
+                let one = plate_rects(&st, ctx, &one, |_| true);
+                assert_eq!(one.iter().map(|p| p.0.align).collect::<Vec<_>>(), [Align::Middle], "one bar, unless the user makes sections");
+                assert!((one[0].1.cx() - w / 2.0).abs() <= 1.0);
+                sections(&mut st);
                 let v = arranged(&st, &sh, &mut ctx);
                 let all = plate_rects(&st, ctx, &v, |_| true);
                 assert_eq!(all.iter().map(|p| p.0.align).collect::<Vec<_>>(), [Align::Left, Align::Middle, Align::Right]);
@@ -321,7 +338,8 @@ mod tests {
     #[test]
     fn a_notification_makes_its_plate_taller_away_from_the_edge() {
         let sh = shared();
-        let (mut ctx, st) = screen(1920.0, 1080.0);
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        sections(&mut st);
         let mut v = arranged(&st, &sh, &mut ctx);
         let rest = plate_rects(&st, ctx, &v, |_| true);
         // The pill with a notification in it, as `arranged` makes it: the same bottom, 16 units higher.
@@ -332,14 +350,14 @@ mod tests {
         assert_eq!(up[1].1, rest[1].1, "the other plates stay as they were");
     }
     #[test]
-    fn a_hidden_bar_leaves_a_line_under_each_section() {
+    fn a_hidden_bar_leaves_one_line_in_the_middle() {
         for edge in [Edge::Bottom, Edge::Top] {
             let (ctx, mut st) = screen(1920.0, 1080.0);
             st.cfg.bar.edge = edge;
-            for plate in [rect(MARGIN, 1000.0, 300.0, 46.0), rect(700.0, 1000.0, 50.0, 46.0)] {
-                let r = thin_line(&st, ctx, plate);
-                assert_eq!((r.cx(), r.h), (plate.cx(), LINE));
-                assert!(r.x >= plate.x && r.right() <= plate.right() && r.y >= 0.0 && r.bottom() <= ctx.h);
+            for (apps, w) in [(0.0, LINE_MIN), (346.0, 346.0 - bar::PILL_H), (1700.0, LINE_MAX)] {
+                let r = thin_line(&st, ctx, apps);
+                assert_eq!((r.cx(), r.w, r.h), (960.0, w, LINE));
+                assert!(r.y >= 0.0 && r.bottom() <= ctx.h);
                 assert_eq!(edge == Edge::Bottom, r.y > 540.0);
             }
         }
@@ -380,7 +398,10 @@ mod tests {
         let middle = rect(700.0, 1000.0, 520.0, 46.0);
         assert_eq!(anchor_x(ctx, from, Some(left), 400.0), MARGIN, "flush left: its left edges meet");
         assert_eq!(anchor_x(ctx, from, Some(right), 400.0), 1912.0 - 400.0, "flush right: its right edges meet");
-        assert_eq!(anchor_x(ctx, from, Some(middle), 400.0), 960.0 - 200.0, "otherwise in the middle of it");
+        assert_eq!(anchor_x(ctx, from, Some(middle), 600.0), 960.0 - 300.0, "a small one: in the middle of it");
+        let wide = rect(300.0, 1000.0, 1320.0, 46.0);
+        assert_eq!(anchor_x(ctx, rect(880.0, 1000.0, 40.0, 40.0), Some(wide), 400.0), 900.0 - 200.0, "a wide one: over the island");
+        assert_eq!(anchor_x(ctx, rect(1570.0, 1000.0, 50.0, 40.0), Some(wide), 400.0), 1620.0 - 400.0, "but not past its end");
         assert_eq!(anchor_x(ctx, from, None, 400.0), 1912.0 - 400.0, "no plate: over the island itself, but on the screen");
         assert_eq!(anchor_x(ctx, rect(960.0, 1000.0, 40.0, 40.0), None, 400.0), 980.0 - 200.0, "no plate: over the island itself");
         assert_eq!(anchor_x(ctx, from, Some(left), 3000.0), MARGIN, "never off the screen");
@@ -389,6 +410,12 @@ mod tests {
     fn the_button_for_the_desktop_goes_to_the_corner() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1536.4, 864.0);
+        // Last of the only bar it stays with it.
+        st.cfg.bar.place(Island::ShowDesktop, Some(Align::Middle));
+        let one = arranged(&st, &sh, &mut ctx);
+        assert!(one.iter().all(|i| i.1 == Align::Middle));
+        st.cfg.bar.place(Island::ShowDesktop, None);
+        sections(&mut st);
         let before = arranged(&st, &sh, &mut ctx);
         st.cfg.bar.place(Island::ShowDesktop, Some(Align::Right));
         let after = arranged(&st, &sh, &mut ctx);
@@ -411,6 +438,7 @@ mod tests {
         let sh = shared();
         for (w, h) in [(2560.0, 1440.0), (1920.0, 1080.0), (1080.0, 1920.0)] {
             let (mut ctx, mut st) = screen(w, h);
+            sections(&mut st);
             st.cfg.bar.set_align(Island::Disk, Align::Left);
             let v = islands(&st, &sh, &mut ctx);
             let quick = v.iter().find(|i| i.0 == Island::Quick).unwrap().1;
@@ -440,6 +468,7 @@ mod tests {
         let sh = shared();
         let (mut ctx, mut st) = screen(2560., 1440.);
         st.cfg.bar.compact_maximized = false;
+        sections(&mut st);
         for edge in [Edge::Top, Edge::Bottom] {
             st.cfg.bar.edge = edge;
             for value in 70..=150 {
