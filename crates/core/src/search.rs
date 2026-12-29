@@ -20,6 +20,28 @@ pub fn fold(c: char) -> char {
     }
 }
 
+/// Which group a name belongs to: its first letter without its accent, or `#` for whatever begins with something else.
+fn letter(name: &str) -> char {
+    match name.trim_start().chars().next().map(fold) {
+        Some(c) if c.is_alphabetic() => c.to_uppercase().next().unwrap_or(c),
+        _ => '#',
+    }
+}
+/// Names in groups by their first letter, each with the places of its names in the list. The groups come in the order of their first
+/// names, `#` before all others, and inside of one the order stays as it is.
+pub fn by_letter<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<(char, Vec<usize>)> {
+    let mut out: Vec<(char, Vec<usize>)> = vec![];
+    for (n, name) in names.into_iter().enumerate() {
+        let c = letter(name);
+        match out.iter_mut().find(|g| g.0 == c) {
+            Some(g) => g.1.push(n),
+            None => out.push((c, vec![n])),
+        }
+    }
+    out.sort_by_key(|g| g.0 != '#');
+    out
+}
+
 /// Higher is better; `None` when `query` does not match. Every query word must match somewhere.
 pub fn score(query: &str, name: &str) -> Option<i32> {
     let name: Vec<char> = name.chars().collect();
@@ -125,6 +147,14 @@ mod tests {
     use super::*;
     fn best<'a>(q: &str, names: &[&'a str]) -> Option<&'a str> {
         names.iter().filter_map(|n| score(q, n).map(|s| (s, *n))).max_by_key(|x| x.0).map(|x| x.1)
+    }
+    #[test]
+    fn names_go_in_groups_by_their_first_letter() {
+        let names = ["3D Viewer", "AutoCAD", "Ánh sáng", "Đo đạc", "Dynamo", "Zalo", "~tools", " Zoom", "Яндекс", ""];
+        let groups = by_letter(names);
+        assert_eq!(groups, [('#', vec![0, 6, 9]), ('A', vec![1, 2]), ('D', vec![3, 4]), ('Z', vec![5, 7]), ('Я', vec![8])]);
+        assert_eq!(groups.iter().map(|g| g.1.len()).sum::<usize>(), names.len(), "nobody is left out");
+        assert!(by_letter([]).is_empty());
     }
     #[test]
     fn ranks() {

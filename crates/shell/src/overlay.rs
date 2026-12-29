@@ -525,7 +525,7 @@ impl Overlay {
         // What belongs to a section opens over the whole plate; what belongs to an icon, over the icon.
         let plate_of = |p: &Panel| -> Option<Rect> {
             match &p.what {
-                What::Tip(_) | What::Windows(_) | What::Menu(_) | What::Widget(Island::Apps) => None,
+                What::Tip(_) | What::Tile(_) | What::Windows(_) | What::Menu(_) | What::Widget(Island::Apps) => None,
                 _ => plates.iter().find(|r| r.x - 1.0 <= p.from.cx() && p.from.cx() <= r.right() + 1.0).copied(),
             }
         };
@@ -546,6 +546,7 @@ impl Overlay {
                 }
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
+                What::Tile(_) => rect(p.from.cx() - s.0 / 2.0, p.from.cy() - s.1 / 2.0, s.0, s.1),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, None, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { rise + 14.0 } else { 9.0 }),
                 What::Windows(_) => layout::above(st, cx.ctx, p.from, None, s, (rise + 6.0).max(10.0)),
@@ -558,7 +559,8 @@ impl Overlay {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
-                    let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
+                    // A tile is on the pointer, not behind it.
+                    let jump = matches!(p.what, What::Menu(_)) && s.what != p.what || matches!(p.what, What::Tile(_));
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
                     s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
@@ -569,6 +571,7 @@ impl Overlay {
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
+                        What::Tile(_) => (p.from.cx(), p.from.cy()),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };

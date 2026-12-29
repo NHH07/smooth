@@ -94,6 +94,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+                i(
+                    if st.cfg.bar.locked { g::UNLOCK } else { g::LOCK },
+                    if st.cfg.bar.locked { tr("Unlock the layout") } else { tr("Lock the layout") },
+                    Act::Set(std::rc::Rc::new(|c: &mut smooth_core::config::Config| c.bar.locked ^= true)),
+                ),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),

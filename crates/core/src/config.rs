@@ -194,6 +194,8 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    /// Islands stay where they are when the pointer pulls at them, and so does Start.
+    pub locked: bool,
     /// Islands in the left and right sections, ordered as in `order`.
     pub left: Vec<Island>,
     pub right: Vec<Island>,
@@ -335,6 +337,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Those in groups, one for each first letter.
+    pub by_letter: bool,
     /// Apps kept out of the Start grid; search still finds them.
     pub hidden_apps: Vec<String>,
     /// How many tiles go in one row of Start.
@@ -433,6 +437,7 @@ impl Default for Bar {
         let mut bar = Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Weather, Quick, Clock, Pill, Apps, Ai],
+            locked: true,
             left: vec![],
             right: vec![],
             all_screens: true,
@@ -484,7 +489,19 @@ impl SearchCfg {
 
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, hidden_apps: vec![], start_cols: 6, start_w: 640.0, start_h: 640.0, start_icon: 40.0, start_gap: 0.0 }
+        Self {
+            engine: Engine::Google,
+            files: true,
+            recent: true,
+            all_apps: true,
+            by_letter: true,
+            hidden_apps: vec![],
+            start_cols: 6,
+            start_w: 640.0,
+            start_h: 640.0,
+            start_icon: 40.0,
+            start_gap: 0.0,
+        }
     }
 }
 impl Default for Alerts {

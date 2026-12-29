@@ -277,7 +277,10 @@ fn rows(l: &mut List, p: Page) {
                 l.toggle(tr("Leave a thin line"), tr("Shows where the bar is while it is hidden"), cfg.bar.line, |c| c.bar.line ^= true);
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands along the bar to arrange them."));
+            l.toggle(tr("Lock the layout"), tr("Islands and Start stay where they are when you drag them"), cfg.bar.locked, |c| c.bar.locked ^= true);
+            if !cfg.bar.locked {
+                l.note(tr("Drag islands along the bar to arrange them."));
+            }
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied() {
                 let now = cfg.bar.order.contains(&i).then(|| cfg.bar.align(i));
@@ -337,6 +340,9 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            if cfg.search.all_apps {
+                l.toggle(tr("Group apps by letter"), "", cfg.search.by_letter, |c| c.search.by_letter ^= true);
+            }
             let (room_w, room_h) = (l.ui.ctx.w, l.ui.ctx.h);
             knob(l, "Columns per row", cfg.search.start_cols as f32, 4.0, 12.0, "", Slide::StartCols);
             knob_num(l, "Panel width", cfg.search.start_w, SearchCfg::MIN_W, room_w.max(SearchCfg::MIN_W), Slide::StartW, Field::StartW);

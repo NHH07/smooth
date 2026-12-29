@@ -60,6 +60,8 @@ pub enum Tick {
     Reveal,
     /// Is the window on the pointer still wanted there?
     Haul,
+    /// Does the list have to move under the app on the pointer?
+    Tile,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -611,6 +613,7 @@ impl App {
                 }
             }
             Tick::Haul => self.haul(),
+            Tick::Tile => self.hold_tile(),
             Tick::Look => {
                 self.look_around();
                 self.after(Tick::Look, 2000);

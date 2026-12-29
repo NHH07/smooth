@@ -660,6 +660,11 @@ impl Page {
             _ => r,
         })
     }
+    /// The window onto the list, and a point of the page as a point of the list, scrolling included.
+    pub fn listed(&self, x: f32, y: f32) -> Option<(Rect, (f32, f32))> {
+        let b = self.body.as_ref()?;
+        Some((b.area, (x - b.area.x, y - b.area.y + b.scroll)))
+    }
     /// Whether something in the scrolled part can be seen.
     pub fn in_view(&self, r: Rect) -> bool {
         self.body.as_ref().is_none_or(|b| r.bottom() > b.area.y + 2.0 && r.y < b.area.bottom() - 2.0)

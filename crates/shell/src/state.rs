@@ -41,6 +41,8 @@ pub enum What {
     Windows(String),
     /// One of them, taken from there by the pointer.
     Carried(isize),
+    /// An app of Start on the pointer, on its way to the pinned ones.
+    Tile(String),
     Menu(Menu),
     Tip(String),
     Settings(Page),
@@ -434,6 +436,8 @@ pub struct State {
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
+    /// The app of Start that hangs on the pointer, and its place among the pinned ones when it is let go now.
+    pub start_drag: Option<(String, Option<usize>)>,
     /// How far the list of that day's events is scrolled.
     pub agenda_at: (Date, f32),
     pub month: bool,
@@ -521,6 +525,7 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
+            start_drag: None,
             agenda_at: (Date::of(now), 0.0),
             month: false,
             drafts: Default::default(),
